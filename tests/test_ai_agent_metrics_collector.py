@@ -77,8 +77,9 @@ class TestOpenCodeMetrics(unittest.TestCase):
                 collector = MetricsCollector(state, "http://localhost", rates_file=rates)
                 with mock.patch.object(collector, "calculate_cost_usd", wraps=collector.calculate_cost_usd) as cost:
                     collector.collect_opencode(path)
-                    cost.assert_called_once_with(model="opencode-free", input_tokens=10,
-                                                 output_tokens=23, cache_read=4, cache_creation=5)
+                    cost.assert_called_once_with(model="big-pickle", input_tokens=10,
+                                                 output_tokens=23, cache_read=4, cache_creation=5,
+                                                 unpriced_models=set())
                 self.assertFalse(collector.has_errors)
                 series = collector.state["counters"]
                 labels = 'agent="opencode",branch="feat/foo",model="big-pickle",phase="portal",repo="nuage-cluster",task="portal"'
@@ -108,13 +109,22 @@ class TestOpenCodeMetrics(unittest.TestCase):
                 resumed.collect_opencode(path)
                 self.assertEqual(resumed.state["counters"]["tokens"], resume_counts)
 
-    def test_v2_db_requires_explicit_zero_rates(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "opencode.db"
-            path.touch()
-            collector = MetricsCollector(str(Path(tmp) / "state.json"), "http://localhost", rates={})
-            collector.collect_opencode(path)
-            self.assertTrue(collector.has_errors)
+                for seq, model_id in [(5, "gpt-6.2-sol"), (6, "new-model-flash")]:
+                    data = {**assistant, "model": {"providerID": "opencode", "id": model_id}}
+                    db.execute("INSERT INTO session_message VALUES (?, ?, ?, ?, ?)",
+                               ("parent", seq, "assistant", 300, json.dumps(data)))
+                db.commit()
+                with mock.patch.object(resumed, "warn") as warn:
+                    resumed.collect_opencode(path)
+                    warn.assert_called_once_with("単価未定義のモデル: new-model-flash (コストを 0 として扱う)")
+                self.assertFalse(resumed.has_errors)
+                cost_usd = resumed.state["counters"]["cost_usd"]
+                self.assertEqual(cost_usd[labels.replace("big-pickle", "gpt-6-2-sol")], 0.0002504)
+                self.assertEqual(cost_usd[labels.replace("big-pickle", "new-model-flash")], 0.0)
+                payload = resumed.generate_prometheus_payload()
+                self.assertIn('nuage_ai_agent_model_rate_configured{model="big-pickle"} 1\n', payload)
+                self.assertIn('nuage_ai_agent_model_rate_configured{model="gpt-6-2-sol"} 1\n', payload)
+                self.assertIn('nuage_ai_agent_model_rate_configured{model="new-model-flash"} 0\n', payload)
 
 
 class TestNormalizationAndExtraction(unittest.TestCase):

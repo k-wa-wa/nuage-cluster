@@ -583,7 +583,7 @@ EFFORT_AND_VARIANT_SUFFIX_RE = re.compile(
 )
 
 VALID_RATE_KEYS = {"input", "output", "cache_read", "cache_creation"}
-OPENCODE_FREE_RATE_KEY = "opencode-free"
+MODEL_LABEL_RE = re.compile(r'(?:^|,)model="([^"]+)"')
 
 
 def parse_rates_yaml(content: str) -> dict[str, dict[str, float]]:
@@ -852,7 +852,7 @@ class MetricsCollector:
         cost_usd: dict[str, float] = {}
         for token_key, count in tokens.items():
             m_type = re.search(r',type="([^"]+)"$', token_key)
-            m_model = re.search(r'(?:^|,)model="([^"]+)"', token_key)
+            m_model = MODEL_LABEL_RE.search(token_key)
             if not m_type or not m_model:
                 normalized_tokens[token_key] = int(count)
                 continue
@@ -873,7 +873,7 @@ class MetricsCollector:
             if token_type == "thinking" or int(count) <= 0:
                 continue
             inc = self.calculate_cost_usd(
-                model=OPENCODE_FREE_RATE_KEY if token_key.startswith('agent="opencode",') else model,
+                model=model,
                 input_tokens=int(count) if token_type == "input" else 0,
                 output_tokens=int(count) if token_type == "output" else 0,
                 cache_read=int(count) if token_type == "cache_read" else 0,
@@ -1884,15 +1884,12 @@ class MetricsCollector:
             db_path = data_home / "opencode/opencode.db"
         if not db_path.exists():
             return
-        if self.rates.get(OPENCODE_FREE_RATE_KEY) != dict.fromkeys(VALID_RATE_KEYS, 0):
-            self.error(f"OpenCode 無料枠の全単価を 0 にすること ({OPENCODE_FREE_RATE_KEY})")
-            return
-
         offsets = self.state.setdefault("opencode_offsets", {})
         next_offsets = {}
         token_counters = {}
         cost_counters = {}
         session_counters = {}
+        unpriced_models = set()
         try:
             with closing(sqlite3.connect(f"{db_path.resolve().as_uri()}?mode=ro", uri=True)) as db:
                 db.execute("BEGIN")
@@ -1909,7 +1906,7 @@ class MetricsCollector:
                     pending = []
 
                     # 生成途中の行は完了まで再確認する。fork 前からあるメッセージは stats と同じ条件で除く。
-                    for seq, kind, completed, provider, model_id, cost, raw_tokens in db.execute("""
+                    for seq, completed, model_id, raw_tokens in db.execute("""
                         WITH messages AS (
                             SELECT seq, type, time_created, data FROM session_message
                             WHERE session_id = :session AND seq > :after
@@ -1918,12 +1915,10 @@ class MetricsCollector:
                             WHERE session_id = :session AND seq IN (SELECT value FROM json_each(:pending))
                         )
                         SELECT
-                            seq, type,
+                            seq,
                             CASE WHEN type = 'assistant' THEN json_extract(data, '$.time.completed') IS NOT NULL
                                  ELSE json_extract(data, '$.status') IN ('completed', 'failed') END,
-                            json_extract(data, '$.model.providerID'),
                             json_extract(data, '$.model.id'),
-                            json_extract(data, '$.cost'),
                             json_extract(data, '$.tokens')
                         FROM messages
                         WHERE time_created >= :earliest AND type IN ('assistant', 'compaction')
@@ -1939,10 +1934,6 @@ class MetricsCollector:
                             continue
                         if raw_tokens is None:
                             continue
-                        unnamed_compaction = kind == "compaction" and provider is None and model_id is None
-                        if cost != 0 or not (unnamed_compaction or (provider == "opencode" and model_id)):
-                            self.error(f"OpenCode 無料枠として計上できない使用量: {provider}/{model_id} (cost={cost})")
-                            continue
                         usage = json.loads(raw_tokens)
                         thinking = usage["reasoning"]
                         # 既存の総量パネルは thinking を内訳として除外する。
@@ -1953,18 +1944,19 @@ class MetricsCollector:
                             "cache_creation": usage["cache"]["write"],
                             "thinking": thinking,
                         }
-                        model = normalize_model_name(model_id) if model_id else "compaction"
+                        model = normalize_model_name(model_id)
                         labels = f'agent="opencode",branch="{branch}",model="{model}",phase="portal",repo="{repo}",task="portal"'
                         for token_type, count in counts.items():
                             if count > 0 or token_type in ("input", "output"):
                                 key = f'{labels},type="{token_type}"'
                                 token_counters[key] = token_counters.get(key, 0) + count
                         cost_counters[labels] = cost_counters.get(labels, 0.0) + self.calculate_cost_usd(
-                            model=OPENCODE_FREE_RATE_KEY,
+                            model=model,
                             input_tokens=counts["input"],
                             output_tokens=counts["output"],
                             cache_read=counts["cache_read"],
                             cache_creation=counts["cache_creation"],
+                            unpriced_models=unpriced_models,
                         )
                         if not counted:
                             key = f'agent="opencode",branch="{branch}",phase="portal",repo="{repo}"'
@@ -1981,7 +1973,7 @@ class MetricsCollector:
             self.error(f"OpenCode DB の収集に失敗 ({db_path}): {e}")
             return
 
-        self._commit_collected_metrics(token_counters, cost_counters, session_counters, set())
+        self._commit_collected_metrics(token_counters, cost_counters, session_counters, unpriced_models)
         offsets.update(next_offsets)
 
     def update_active_sessions(self):
@@ -2222,6 +2214,15 @@ class MetricsCollector:
             lines.append("# TYPE nuage_ai_agent_tokens_total counter")
             for k in sorted(token_data.keys()):
                 lines.append(f"nuage_ai_agent_tokens_total{{{k}}} {token_data[k]}")
+
+        # モデル名の正規化と単価の有無の判定をコスト計算と共有する。
+        models = {match.group(1) for key in token_data if (match := MODEL_LABEL_RE.search(key))}
+        if models:
+            lines.append("# HELP nuage_ai_agent_model_rate_configured Whether the model has a configured price")
+            lines.append("# TYPE nuage_ai_agent_model_rate_configured gauge")
+            for model in sorted(models):
+                configured = int(self._resolve_model_rates(model) is not None)
+                lines.append(f'nuage_ai_agent_model_rate_configured{{model="{escape_prometheus_label(model)}"}} {configured}')
 
         # 2. cost_usd
         cost_data = counters.get("cost_usd", {})

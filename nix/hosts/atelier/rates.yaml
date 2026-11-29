@@ -113,8 +113,75 @@ gpt-6.1-terra:
   output: 5.00
   cache_read: 0.05
 
-# 未ログインの OpenCode 無料枠の共通単価。モデルの入れ替わりに依存しない。
-opencode-free:
+# --- OpenCode 無料モデル ---
+# 出典: https://opencode.ai/docs/console/models/#free-models
+beam-free:
+  input: 0
+  output: 0
+  cache_read: 0
+  cache_creation: 0
+
+big-pickle:
+  input: 0
+  output: 0
+  cache_read: 0
+  cache_creation: 0
+
+deepseek-v4.1-flash-free:
+  input: 0
+  output: 0
+  cache_read: 0
+  cache_creation: 0
+
+flint-40b-free:
+  input: 0
+  output: 0
+  cache_read: 0
+  cache_creation: 0
+
+hy4-flash-free:
+  input: 0
+  output: 0
+  cache_read: 0
+  cache_creation: 0
+
+iceman-free:
+  input: 0
+  output: 0
+  cache_read: 0
+  cache_creation: 0
+
+jev-1.13-free:
+  input: 0
+  output: 0
+  cache_read: 0
+  cache_creation: 0
+
+mimo-v2.6-flash-free:
+  input: 0
+  output: 0
+  cache_read: 0
+  cache_creation: 0
+
+nemotron-3.5-lightning-free:
+  input: 0
+  output: 0
+  cache_read: 0
+  cache_creation: 0
+
+nemotron-3.5-super-vl-free:
+  input: 0
+  output: 0
+  cache_read: 0
+  cache_creation: 0
+
+seaglass-alpha-free:
+  input: 0
+  output: 0
+  cache_read: 0
+  cache_creation: 0
+
+tidepool-alpha-free:
   input: 0
   output: 0
   cache_read: 0

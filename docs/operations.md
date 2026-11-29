@@ -238,7 +238,8 @@ opencode models
 
 Orca のワークスペースで OpenCode V2 を開き、無料モデルで一往復する。毎分の収集後、
 `opencode stats --json` の使用量と Grafana の `agent="opencode"` のトークン・セッション数の増分を照合する。
-推論トークンは `output` の内数であり、推定コストには無料枠のゼロ単価を適用する。
+推論トークンは `output` の内数である。推定コストは `nix/hosts/atelier/rates.yaml` に定義したモデルごとの単価で算定する。
+無料モデルにもゼロ単価を定義する。利用するモデルが追加されたときは、公式の単価を確認して定義を追加する。
 
 #### クライアント (Mac・iPhone) のペアリング
 
