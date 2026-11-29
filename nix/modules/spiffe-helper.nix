@@ -1,7 +1,9 @@
 # spiffe-helper により Workload API から JWT-SVID を取得・更新してファイルへ書き出す NixOS モジュール。
 #
 # 呼び出し元アプリが Workload API ソケットへ直接触れて任意の aud を発行できないよう、
-# 専用 OS ユーザーで spiffe-helper を動かし、書き出す JWT ファイルだけを制限付きグループで読めるようにする。
+# 専用 OS ユーザーで spiffe-helper を動かし、書き出す JWT ファイルだけを readerUsers に ACL で読めるようにする。
+# 読み手をグループで許すと、すでに動いているユーザーマネージャ (systemd --user) やセッションには
+# 再ログインするまで補助グループが付かない。ACL は uid で判定されるので、nixos-upgrade だけで効く。
 {
   config,
   lib,
@@ -107,6 +109,13 @@ let
           description = "書き出す JWT-SVID ファイルの 8 進数パーミッション (HCL 記述)";
         };
 
+        readerUsers = lib.mkOption {
+          type = lib.types.listOf lib.types.str;
+          default = [ ];
+          example = [ "nixos" ];
+          description = "JWT-SVID ファイルの読み取りを POSIX ACL で許すユーザー (出力ディレクトリの検索権と、新しく書かれるファイルへの既定 ACL を付ける)";
+        };
+
         conditionPathExists = lib.mkOption {
           type = lib.types.listOf lib.types.str;
           default = [ ];
@@ -171,9 +180,19 @@ in
       ) enabledHelpers
     );
 
-    systemd.tmpfiles.rules = lib.mapAttrsToList (
-      _: inst: "d ${inst.outputDir} ${inst.dirMode} ${inst.user} ${inst.group} -"
-    ) enabledHelpers;
+    systemd.tmpfiles.rules = lib.concatLists (
+      lib.mapAttrsToList (
+        _: inst:
+        [ "d ${inst.outputDir} ${inst.dirMode} ${inst.user} ${inst.group} -" ]
+        # spiffe-helper はファイルを一時ファイルからの rename で置き換えるため、
+        # 既定 ACL (d:) をディレクトリに付けて、新しく書かれる JWT ファイルにも読み取りを引き継がせる。
+        ++ lib.optional (inst.readerUsers != [ ]) (
+          "a+ ${inst.outputDir} - - - - "
+          + lib.concatMapStringsSep "," (u: "u:${u}:--x,d:u:${u}:r--") inst.readerUsers
+          + ",d:m::r--"
+        )
+      ) enabledHelpers
+    );
 
     systemd.services = lib.mapAttrs' (
       name: inst:

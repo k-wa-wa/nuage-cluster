@@ -48,6 +48,11 @@ in
       group = "monitoring-bot-token";
       outputDir = "/run/monitoring-bot-token";
       fileMode = "0640";
+      # nuage-autopilot5 の bot を動かす nixos ユーザーだけに JWT ファイルの読み取りを許す。
+      # nixos には spire-agent グループを付けず、通常権限での Workload API 直接接続を防ぐ
+      # (なお atelier では nixos が wheel / パスワードなし sudo を持つため、特権昇格を伴わない範囲の分離である)。
+      # グループではなく ACL にするのは、長く動いている nixos のユーザーマネージャに再ログインなしで効かせるためである。
+      readerUsers = [ "nixos" ];
       conditionPathExists = [
         hostCertPath
       ]
@@ -63,10 +68,5 @@ in
         fileName = "monitoring-pwa-preview.jwt";
       };
     };
-
-    # nuage-autopilot5 の bot を動かす nixos ユーザーだけに JWT ファイルの読み取りを許す。
-    # nixos には spire-agent グループを付けず通常権限での Workload API 直接接続を防ぐ
-    # (なお atelier では nixos が wheel / パスワードなし sudo を持つため、特権昇格を伴わない範囲の分離である)。
-    users.users.nixos.extraGroups = [ "monitoring-bot-token" ];
   };
 }
