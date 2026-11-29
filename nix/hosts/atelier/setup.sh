@@ -28,6 +28,35 @@ REPOS=(
   atelier-memory
 )
 
+install_opencode() (
+  set -euo pipefail
+  # 収集処理はこの版の SQLite スキーマを読む。更新時は収集結果を opencode stats と照合する。
+  local version=2.4.2
+  local binary="$HOME/.opencode/bin/opencode"
+  if [ ! -r /etc/opencode/opencode.json ]; then
+    echo "/etc/opencode/opencode.json が無い。atelier の NixOS 構成を先に反映すること" >&2
+    return 1
+  fi
+  if [ ! -x "$binary" ] || [ "$("$binary" --version 2>/dev/null)" != "opencode v$version" ]; then
+    curl -fsSL https://opencode.ai/v2/install | bash -s -- --version "$version" --no-modify-path
+  fi
+  if [ "$("$binary" --version)" != "opencode v$version" ]; then
+    echo "公式インストーラーで OpenCode v$version を導入できなかった" >&2
+    return 1
+  fi
+
+  # Orca の V2 ランチャーと端末の opencode は同じバイナリを使う。
+  # 環境から課金用の Console API キーが渡っても無料枠で起動する。
+  local launcher
+  launcher=$(mktemp "$BIN/.opencode.XXXXXXXX")
+  trap 'rm -f -- "$launcher"' EXIT
+  printf '#!/usr/bin/env bash\nunset OPENCODE_API_KEY\nexec %q "$@"\n' "$binary" >"$launcher"
+  chmod 0755 "$launcher"
+  mv -fT "$launcher" "$BIN/opencode"
+  ln -sfn opencode "$BIN/opencode2"
+  "$BIN/opencode" --version
+)
+
 if [ "$(id -u)" -eq 0 ]; then
   echo "root ではなく nixos ユーザーで実行すること" >&2
   exit 1
@@ -51,6 +80,7 @@ curl -fsSL https://claude.ai/install.sh | bash
 curl -fsSL https://antigravity.google/cli/install.sh | bash
 # 対話の確認 (インストール後に Codex を起動するか) で止まらないよう、非対話にする。
 curl -fsSL https://chatgpt.com/codex/install.sh | CODEX_NON_INTERACTIVE=1 sh
+install_opencode
 
 # Orca から起動したときに「権限確認を飛ばしてよいか」の初回確認で止まらないようにする。
 # 会話履歴 (~/.claude/projects/*/*.jsonl) が 30 日で自動削除されるのを防ぐため、保持期間を延長する。

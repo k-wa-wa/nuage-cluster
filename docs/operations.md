@@ -190,7 +190,7 @@ ssh pg-cluster-1 hostname                         # ProxyJump なしで届く
 
 atelier は Orca サーバー (`orca serve`) を常駐させ、スマホや PC の Orca から同じワークスペースに入る作業場である。
 nix (`nix/hosts/atelier/`) はツール・nix-ld・autopilot5・`orca-serve` の user ユニットを定義する。
-更新の速い Orca 本体とエージェント CLI (claude / agy / codex) は `~/setup.sh` が `~/.local` に入れる。
+Orca 本体とエージェント CLI (claude / agy / codex / opencode) は `~/setup.sh` が `~/.local` に入れる。
 nixos ユーザーのシェル環境と、エージェントが読む個人の共通ルール (`rules.md`。autopilot5 の `home/AGENTS.md` の後ろに足す) は nix-config から読み込む。
 
 VM を作った後 (nixos-bootstrap の完了後) に、次を順に行う。
@@ -214,12 +214,32 @@ vi /var/lib/atelier/secrets.env          # GH_TOKEN=github_pat_...
 claude   # /login
 agy
 codex login --device-auth  # 画面が無いので、デバイスコード認証でログインする
+# OpenCode は未ログインの公式無料枠で利用する。Orca では OpenCode V2 を選ぶ。
 
 # 4. クラスタ調査用の kubeconfig を置く (手元の nuage-cluster で実行)
 bash scripts/setup-autopilot-kubeconfig.sh
 
 # 5. ノードへ入る SSH 鍵は sops-nix が置く (4.2)。ホスト鍵は cloud-config で渡るので、作業は要らない
 ```
+
+#### 既存の atelier に OpenCode を追加する
+
+構成をマージした後、atelier で反映してから `nixos` ユーザーで通常のセットアップを実行する。
+NixOS は無料枠のポリシーを `/etc/opencode/opencode.json` に読み取り専用で配布する。
+個人設定の置き場所は `~/.config/opencode/` である。
+
+```bash
+sudo systemctl start nixos-upgrade &&
+  journalctl -u nixos-upgrade -n 20 --no-pager -o cat &&
+  ~/setup.sh
+opencode --version
+opencode models
+```
+
+Orca のワークスペースで OpenCode V2 を開き、無料モデルで一往復する。毎分の収集後、
+`opencode stats --json` の使用量と Grafana の `agent="opencode"` のトークン・セッション数の増分を照合する。
+推論トークンは `output` の内数である。推定コストは `nix/hosts/atelier/rates.yaml` に定義したモデルごとの単価で算定する。
+無料モデルにもゼロ単価を定義する。利用するモデルが追加されたときは、公式の単価を確認して定義を追加する。
 
 #### クライアント (Mac・iPhone) のペアリング
 
