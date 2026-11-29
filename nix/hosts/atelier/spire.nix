@@ -16,6 +16,8 @@ let
   certFile = ./atelier-cert.pub;
   hasCert = builtins.pathExists certFile;
   hostCertPath = "/etc/spire/atelier-cert.pub";
+  hasUpstreamCa = builtins.pathExists ../../modules/spire-upstream-ca.crt;
+  trustBundlePath = "/etc/spire/upstream-ca.crt";
 in
 {
   imports = [
@@ -48,8 +50,8 @@ in
       fileMode = "0640";
       conditionPathExists = [
         hostCertPath
-        config.services.nuage.spireAgent.trustBundlePath
-      ];
+      ]
+      ++ lib.optional hasUpstreamCa trustBundlePath;
       jwtSvids = [
         {
           audience = "monitoring-pwa";
