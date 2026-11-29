@@ -125,3 +125,10 @@ creation_rules:
           - *admin_key
           - *master_key
           - *argocd_key
+
+  - path_regex: manifests/apps/spire/overlays/prod/secrets\.yaml$
+    key_groups:
+      - age:
+          - *admin_key
+          - *master_key
+          - *argocd_key

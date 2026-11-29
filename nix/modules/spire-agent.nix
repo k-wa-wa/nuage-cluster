@@ -1,10 +1,12 @@
 # SPIRE Agent (sshpop + unix / systemd workload attestor) を常駐させる NixOS モジュール。
 #
-# - サーバー側がメモリ CA + 作り捨てデータストア前提のため、data_dir は /run/spire/agent (揮発領域) に置き、
-#   再起動時は ExecStartPre で掃除して insecure_bootstrap = true で再アテストする。
+# - Server の X.509 検証には git 管理下の固定ルート CA 証明書 (trust_bundle_path) を使い、
+#   insecure_bootstrap は行わない。
+# - Server 側がメモリ中間 CA + 作り捨てデータストア前提のため、data_dir は /run/spire/agent (揮発領域) に置き、
+#   再起動時は ExecStartPre で掃除して再アテストする。
 # - sshpop が読むホスト秘密鍵 (/var/lib/nix-provisioning/ssh_host_ed25519_key, 0600 root:root) は
 #   systemd の LoadCredential で安全なクレデンシャル領域に読み込み、spire-agent ユーザーのまま参照する。
-# - ホスト証明書がまだ git に置かれていない間もビルド・起動を落とさないよう ConditionPathExists で待つ。
+# - ホスト証明書やルート CA 証明書がまだ git に置かれていない間もビルド・起動を落とさないよう ConditionPathExists で待つ。
 {
   config,
   lib,
@@ -16,6 +18,9 @@ let
   cfg = config.services.nuage.spireAgent;
   dataDir = "/run/spire/agent";
   socketDir = builtins.dirOf cfg.socketPath;
+  defaultTrustBundleFile = ./spire-upstream-ca.crt;
+  defaultTrustBundleTarget = "/etc/spire/upstream-ca.crt";
+  hasDefaultTrustBundle = builtins.pathExists defaultTrustBundleFile;
 
   agentConf = pkgs.writeText "spire-agent.conf" ''
     agent {
@@ -25,7 +30,10 @@ let
       server_port = "${toString cfg.serverPort}"
       socket_path = "${cfg.socketPath}"
       trust_domain = "${cfg.trustDomain}"
-      insecure_bootstrap = true
+      trust_bundle_path = "${cfg.trustBundlePath}"
+      trust_bundle_format = "pem"
+      rebootstrap_mode = "always"
+      rebootstrap_delay = "10s"
     }
 
     plugins {
@@ -91,6 +99,12 @@ in
       description = "sshpop ノードアテステーションに使う署名済み SSH ホスト証明書のパス";
     };
 
+    trustBundlePath = lib.mkOption {
+      type = lib.types.path;
+      default = defaultTrustBundleTarget;
+      description = "SPIRE Server の検証に使う固定ルート CA 証明書 (PEM) のパス";
+    };
+
     logLevel = lib.mkOption {
       type = lib.types.enum [
         "debug"
@@ -104,6 +118,12 @@ in
   };
 
   config = lib.mkIf cfg.enable {
+    environment.etc =
+      lib.mkIf (cfg.trustBundlePath == defaultTrustBundleTarget && hasDefaultTrustBundle)
+        {
+          "spire/upstream-ca.crt".source = defaultTrustBundleFile;
+        };
+
     users.users.spire-agent = {
       isSystemUser = true;
       group = "spire-agent";
@@ -130,8 +150,13 @@ in
         ConditionPathExists = [
           cfg.hostKeyPath
           cfg.hostCertPath
+          cfg.trustBundlePath
         ];
       };
+
+      restartTriggers = lib.optional (
+        cfg.trustBundlePath == defaultTrustBundleTarget && hasDefaultTrustBundle
+      ) defaultTrustBundleFile;
 
       serviceConfig = {
         User = "spire-agent";

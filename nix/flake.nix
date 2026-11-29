@@ -407,11 +407,19 @@
           atelier-spire-regression = pkgs.runCommand "atelier-spire-regression" { } ''
             set -euo pipefail
 
-            # 1. spire-agent.conf に unix と systemd の両 WorkloadAttestor が含まれること
+            # 1. spire-agent.conf に unix と systemd の両 WorkloadAttestor が含まれ、
+            #    insecure_bootstrap を廃止して固定ルート CA の trust_bundle_path を使うこと
             agent_conf=$(printf '%s\n' "${execAgent}" | awk '{print $NF}')
             grep -q 'WorkloadAttestor "unix"' "$agent_conf"
             grep -q 'WorkloadAttestor "systemd"' "$agent_conf"
             grep -q 'NodeAttestor "sshpop"' "$agent_conf"
+            if grep -q 'insecure_bootstrap' "$agent_conf"; then
+              echo "insecure_bootstrap must not be present in $agent_conf" >&2
+              exit 1
+            fi
+            grep -q 'trust_bundle_path = "/etc/spire/upstream-ca.crt"' "$agent_conf"
+            grep -q 'trust_bundle_format = "pem"' "$agent_conf"
+            grep -q 'rebootstrap_mode = "always"' "$agent_conf"
 
             # 2. spiffe-helper が v0.12.4 を参照し、preview 有効時でも本番と preview の両ファイルが定義されること
             case "${execPreview}" in

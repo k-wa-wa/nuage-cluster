@@ -46,7 +46,10 @@ in
       group = "monitoring-bot-token";
       outputDir = "/run/monitoring-bot-token";
       fileMode = "0640";
-      conditionPathExists = [ hostCertPath ];
+      conditionPathExists = [
+        hostCertPath
+        config.services.nuage.spireAgent.trustBundlePath
+      ];
       jwtSvids = [
         {
           audience = "monitoring-pwa";
