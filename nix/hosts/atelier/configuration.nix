@@ -69,7 +69,8 @@
   # setup.sh が入れる Orca・エージェント CLI と autopilot のスキルが呼ぶコマンドを通す。
   environment.localBinInPath = true;
 
-  # OpenCode は未ログインの無料枠のみを利用する。システム設定のポリシーはリポジトリ設定より優先する。
+  # 未ログインの無料枠を許可するシステム設定で、NixOS が読み取り専用で配布する。
+  # 個人設定は ~/.config/opencode/ に置かれ、システムのポリシーが優先する。
   environment.etc."opencode/opencode.json".text = builtins.toJSON {
     update = "disable";
     policies = [

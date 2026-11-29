@@ -4,7 +4,6 @@
 #
 #   ~/setup.sh                          # すべて最新にする
 #   ORCA_VERSION=1.4.238 ~/setup.sh     # Orca の版を指定する (スマホ・Mac の Orca と揃えるとき)
-#   ~/setup.sh --opencode-only          # OpenCode だけを入れる
 #
 # 事前に /var/lib/atelier/secrets.env へ GH_TOKEN=<bot-wa-wa の token> を置いておく。
 
@@ -59,7 +58,6 @@ EOF
 
   # Orca の V2 ランチャーと端末の opencode は同じバイナリを使う。
   # 環境から課金用の Console API キーが渡っても無料枠で起動する。
-  mkdir -p "$BIN"
   local launcher
   launcher=$(mktemp "$BIN/.opencode.XXXXXXXX")
   trap 'rm -f -- "$launcher"' EXIT
@@ -74,12 +72,6 @@ if [ "$(id -u)" -eq 0 ]; then
   echo "root ではなく nixos ユーザーで実行すること" >&2
   exit 1
 fi
-
-case "${1:-}" in
-  --opencode-only) install_opencode; exit ;;
-  '') ;;
-  *) echo "usage: $0 [--opencode-only]" >&2; exit 2 ;;
-esac
 
 if [ -r "$SECRETS" ]; then
   set -a

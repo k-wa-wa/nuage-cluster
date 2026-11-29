@@ -224,12 +224,14 @@ bash scripts/setup-autopilot-kubeconfig.sh
 
 #### 既存の atelier に OpenCode を追加する
 
-構成をマージした後、atelier で反映してから `nixos` ユーザーで OpenCode を入れる。
+構成をマージした後、atelier で反映してから `nixos` ユーザーで通常のセットアップを実行する。
+NixOS は無料枠のポリシーを `/etc/opencode/opencode.json` に読み取り専用で配布する。
+個人設定の置き場所は `~/.config/opencode/` である。
 
 ```bash
-sudo systemctl start nixos-upgrade
-journalctl -u nixos-upgrade -n 20 --no-pager -o cat
-~/setup.sh --opencode-only
+sudo systemctl start nixos-upgrade &&
+  journalctl -u nixos-upgrade -n 20 --no-pager -o cat &&
+  ~/setup.sh
 opencode --version
 opencode models
 ```
