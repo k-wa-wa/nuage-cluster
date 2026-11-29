@@ -1,6 +1,6 @@
 # atelier 上で動く AI Agent の使用量メトリクスを収集し、VictoriaMetrics に送信する。
 #
-# ~/.claude、~/.gemini、~/.config/orca、workspaces 配下の .autopilot のログを差分パースし、
+# Claude、Antigravity、Codex、OpenCode、Orca、autopilot の使用量を差分収集し、
 # Prometheus exposition format で毎分 VictoriaMetrics (10.20.1.20:8427) へ投入する。
 { pkgs, ... }:
 

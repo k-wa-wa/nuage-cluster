@@ -1,7 +1,7 @@
 # atelier: エージェントと一緒に開発する作業場。
 #
 # Orca サーバー (orca serve) を常駐させ、スマホや PC の Orca から同じワークスペースに入る。
-# 窓口エージェント (claude / agy / codex) が人間と話し、任された仕事は autopilot5 の
+# 窓口エージェント (claude / agy / codex / opencode) が人間と話し、任された仕事は autopilot5 の
 # autopilot-run が裏で完走させる。
 #
 # nix では変わりにくいもの (ツール・ライブラリ・常駐ユニット) だけを定義する。
@@ -68,6 +68,38 @@
 
   # setup.sh が入れる Orca・エージェント CLI と autopilot のスキルが呼ぶコマンドを通す。
   environment.localBinInPath = true;
+
+  # OpenCode は未ログインの無料枠のみを利用する。システム設定のポリシーはリポジトリ設定より優先する。
+  environment.etc."opencode/opencode.json".text = builtins.toJSON {
+    update = "disable";
+    policies = [
+      {
+        action = "integration.connect";
+        resource = "*";
+        effect = "deny";
+      }
+      {
+        action = "integration.use";
+        resource = "*";
+        effect = "deny";
+      }
+      {
+        action = "integration.use";
+        resource = "opencode";
+        effect = "allow";
+      }
+      {
+        action = "provider.use";
+        resource = "*";
+        effect = "deny";
+      }
+      {
+        action = "provider.use";
+        resource = "opencode";
+        effect = "allow";
+      }
+    ];
+  };
 
   # 全エージェント共通のルールとスキルを置き、autopilot-run を入れる。
   programs.autopilot5 = {

@@ -4,6 +4,7 @@
 #
 #   ~/setup.sh                          # すべて最新にする
 #   ORCA_VERSION=1.4.238 ~/setup.sh     # Orca の版を指定する (スマホ・Mac の Orca と揃えるとき)
+#   ~/setup.sh --opencode-only          # OpenCode だけを入れる
 #
 # 事前に /var/lib/atelier/secrets.env へ GH_TOKEN=<bot-wa-wa の token> を置いておく。
 
@@ -28,10 +29,57 @@ REPOS=(
   atelier-memory
 )
 
+install_opencode() (
+  set -euo pipefail
+  # 収集処理はこの版の SQLite スキーマを読む。更新時は収集結果を opencode stats と照合する。
+  local version=2.4.2
+  local root="$HOME/.local/share/atelier-opencode"
+  local binary="$root/$version/opencode"
+  if [ ! -r /etc/opencode/opencode.json ]; then
+    echo "/etc/opencode/opencode.json が無い。atelier の NixOS 構成を先に反映すること" >&2
+    return 1
+  fi
+  if [ ! -x "$binary" ]; then
+    (
+      mkdir -p "$root/$version"
+      work=$(mktemp -d "$root/$version/.install.XXXXXXXX")
+      trap 'rm -rf -- "$work"' EXIT
+      curl -fsSL -o "$work/opencode.tar.gz" \
+        "https://github.com/anomalyco/opencode/releases/download/v$version/opencode-linux-x64.tar.gz"
+      cd "$work"
+      sha256sum --check <<'EOF'
+452912288f934d1771bd5bd0d8611ba3a6adc3db3ac3333c37facf373770ba66  opencode.tar.gz
+EOF
+      tar -xzf opencode.tar.gz opencode
+      chmod 0755 opencode
+      test "$(./opencode --version)" = "opencode v$version"
+      mv -fT opencode "$binary"
+    )
+  fi
+
+  # Orca の V2 ランチャーと端末の opencode は同じバイナリを使う。
+  # 環境から課金用の Console API キーが渡っても無料枠で起動する。
+  mkdir -p "$BIN"
+  local launcher
+  launcher=$(mktemp "$BIN/.opencode.XXXXXXXX")
+  trap 'rm -f -- "$launcher"' EXIT
+  printf '#!/usr/bin/env bash\nunset OPENCODE_API_KEY\nexec %q "$@"\n' "$binary" >"$launcher"
+  chmod 0755 "$launcher"
+  mv -fT "$launcher" "$BIN/opencode"
+  ln -sfn opencode "$BIN/opencode2"
+  "$BIN/opencode" --version
+)
+
 if [ "$(id -u)" -eq 0 ]; then
   echo "root ではなく nixos ユーザーで実行すること" >&2
   exit 1
 fi
+
+case "${1:-}" in
+  --opencode-only) install_opencode; exit ;;
+  '') ;;
+  *) echo "usage: $0 [--opencode-only]" >&2; exit 2 ;;
+esac
 
 if [ -r "$SECRETS" ]; then
   set -a
@@ -51,6 +99,7 @@ curl -fsSL https://claude.ai/install.sh | bash
 curl -fsSL https://antigravity.google/cli/install.sh | bash
 # 対話の確認 (インストール後に Codex を起動するか) で止まらないよう、非対話にする。
 curl -fsSL https://chatgpt.com/codex/install.sh | CODEX_NON_INTERACTIVE=1 sh
+install_opencode
 
 # Orca から起動したときに「権限確認を飛ばしてよいか」の初回確認で止まらないようにする。
 # 会話履歴 (~/.claude/projects/*/*.jsonl) が 30 日で自動削除されるのを防ぐため、保持期間を延長する。

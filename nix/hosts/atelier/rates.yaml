@@ -112,3 +112,10 @@ gpt-6.1-terra:
   input: 1.00
   output: 5.00
   cache_read: 0.05
+
+# 未ログインの OpenCode 無料枠の共通単価。モデルの入れ替わりに依存しない。
+opencode-free:
+  input: 0
+  output: 0
+  cache_read: 0
+  cache_creation: 0
