@@ -69,8 +69,9 @@
   # setup.sh が入れる Orca・エージェント CLI と autopilot のスキルが呼ぶコマンドを通す。
   environment.localBinInPath = true;
 
-  # 未ログインの無料枠を許可するシステム設定で、NixOS が読み取り専用で配布する。
+  # 未ログインの無料枠と lm-server を許可するシステム設定で、NixOS が読み取り専用で配布する。
   # 個人設定は ~/.config/opencode/ に置かれ、システムのポリシーが優先する。
+  # カスタムプロバイダにも provider.use と integration.use の両方が評価されるため、双方を許可する。
   environment.etc."opencode/opencode.json".text = builtins.toJSON {
     update = "disable";
     policies = [
@@ -90,6 +91,11 @@
         effect = "allow";
       }
       {
+        action = "integration.use";
+        resource = "lm-server";
+        effect = "allow";
+      }
+      {
         action = "provider.use";
         resource = "*";
         effect = "deny";
@@ -99,7 +105,54 @@
         resource = "opencode";
         effect = "allow";
       }
+      {
+        action = "provider.use";
+        resource = "lm-server";
+        effect = "allow";
+      }
     ];
+    providers = {
+      "lm-server" = {
+        name = "lm-server (llama.cpp)";
+        package = "@ai-sdk/openai-compatible";
+        settings = {
+          baseURL = "http://192.168.5.222:8080/v1";
+          apiKey = "dummy";
+          headerTimeout = 600000;
+        };
+        models = {
+          "qwen3.8-27b" = {
+            name = "Qwen3.8 27B (lm-server)";
+            capabilities = {
+              tools = true;
+              temperature = true;
+              input = [ "text" ];
+              output = [ "text" ];
+              reasoning = {
+                supported = true;
+                effort = [
+                  "low"
+                  "medium"
+                  "high"
+                ];
+              };
+            };
+            limit = {
+              context = 65536;
+              output = 16384;
+            };
+            cost = {
+              input = 0;
+              output = 0;
+              cache = {
+                read = 0;
+                write = 0;
+              };
+            };
+          };
+        };
+      };
+    };
   };
 
   # 全エージェント共通のルールとスキルを置き、autopilot-run を入れる。
