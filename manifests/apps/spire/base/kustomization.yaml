@@ -28,4 +28,5 @@ resources:
   - namespace.yaml
   - ingress.yaml
   - cluster-spiffe-id-preview-echo-bot.yaml
+  - cluster-spiffe-id-chat-bot.yaml
   - cluster-static-entry-atelier-bot.yaml
