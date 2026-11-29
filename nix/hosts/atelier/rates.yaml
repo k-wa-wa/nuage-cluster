@@ -186,3 +186,10 @@ tidepool-alpha-free:
   output: 0
   cache_read: 0
   cache_creation: 0
+
+# --- lm-server (ローカル) ---
+qwen3.8-27b:
+  input: 0
+  output: 0
+  cache_read: 0
+  cache_creation: 0
