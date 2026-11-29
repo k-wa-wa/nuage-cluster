@@ -407,6 +407,8 @@
             atelierWithTrustBundle.config.systemd.services.spire-agent.serviceConfig.ExecStart;
           execPreview =
             atelierPreview.config.systemd.services.spiffe-helper-monitoring-bot-token.serviceConfig.ExecStart;
+          tmpfilesRules = lib.concatStringsSep "\n" atelierDefault.config.systemd.tmpfiles.rules;
+          nixosGroups = atelierDefault.config.users.users.nixos.extraGroups;
           prepDefault =
             atelierTestDefault.config.systemd.services.spiffe-helper-monitoring-bot-token.serviceConfig.ExecStartPre;
           prepPreview =
@@ -457,6 +459,17 @@
             grep -q 'jwt_svid_file_name = "monitoring-pwa.jwt"' "$helper_conf"
             grep -q 'jwt_audience = "monitoring-pwa.nuage-monitoring-stack-pr-42"' "$helper_conf"
             grep -q 'jwt_svid_file_name = "monitoring-pwa-preview.jwt"' "$helper_conf"
+
+            # 2b. JWT ファイルの読み取りはグループではなく ACL で nixos に許すこと
+            #     (長く動いている nixos のユーザーマネージャに、再ログインなしで効かせるため)
+            cat > tmpfiles-rules <<'RULES'
+            ${tmpfilesRules}
+            RULES
+            grep -qxF 'a+ /run/monitoring-bot-token - - - - u:nixos:--x,d:u:nixos:r--,d:m::r--' <(sed 's/^ *//' tmpfiles-rules)
+            ${lib.optionalString (builtins.elem "monitoring-bot-token" nixosGroups) ''
+              echo "nixos must not be in monitoring-bot-token group (use ACL instead)" >&2
+              exit 1
+            ''}
 
             # 3. ExecStartPre が有効な本番 JWT を保持し、不要になった preview JWT や無関係なファイルのみ削除すること
             mkdir -p /tmp/spiffe-helper-test
