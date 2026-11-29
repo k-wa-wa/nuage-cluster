@@ -32,28 +32,17 @@ install_opencode() (
   set -euo pipefail
   # 収集処理はこの版の SQLite スキーマを読む。更新時は収集結果を opencode stats と照合する。
   local version=2.4.2
-  local root="$HOME/.local/share/atelier-opencode"
-  local binary="$root/$version/opencode"
+  local binary="$HOME/.opencode/bin/opencode"
   if [ ! -r /etc/opencode/opencode.json ]; then
     echo "/etc/opencode/opencode.json が無い。atelier の NixOS 構成を先に反映すること" >&2
     return 1
   fi
-  if [ ! -x "$binary" ]; then
-    (
-      mkdir -p "$root/$version"
-      work=$(mktemp -d "$root/$version/.install.XXXXXXXX")
-      trap 'rm -rf -- "$work"' EXIT
-      curl -fsSL -o "$work/opencode.tar.gz" \
-        "https://github.com/anomalyco/opencode/releases/download/v$version/opencode-linux-x64.tar.gz"
-      cd "$work"
-      sha256sum --check <<'EOF'
-452912288f934d1771bd5bd0d8611ba3a6adc3db3ac3333c37facf373770ba66  opencode.tar.gz
-EOF
-      tar -xzf opencode.tar.gz opencode
-      chmod 0755 opencode
-      test "$(./opencode --version)" = "opencode v$version"
-      mv -fT opencode "$binary"
-    )
+  if [ ! -x "$binary" ] || [ "$("$binary" --version 2>/dev/null)" != "opencode v$version" ]; then
+    curl -fsSL https://opencode.ai/v2/install | bash -s -- --version "$version" --no-modify-path
+  fi
+  if [ "$("$binary" --version)" != "opencode v$version" ]; then
+    echo "公式インストーラーで OpenCode v$version を導入できなかった" >&2
+    return 1
   fi
 
   # Orca の V2 ランチャーと端末の opencode は同じバイナリを使う。
