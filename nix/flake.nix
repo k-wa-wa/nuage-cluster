@@ -373,6 +373,14 @@
           pkgs = nixpkgs.legacyPackages.x86_64-linux;
           lib = nixpkgs.lib;
           atelierDefault = self.nixosConfigurations.atelier;
+          hasUpstreamCa = builtins.pathExists ./modules/spire-upstream-ca.crt;
+          atelierWithTrustBundle = atelierDefault.extendModules {
+            modules = [
+              {
+                services.nuage.spireAgent.trustBundlePath = "/etc/spire/upstream-ca.crt";
+              }
+            ];
+          };
           atelierPreview = atelierDefault.extendModules {
             modules = [
               {
@@ -395,6 +403,8 @@
             ];
           };
           execAgent = atelierDefault.config.systemd.services.spire-agent.serviceConfig.ExecStart;
+          execAgentWithTrustBundle =
+            atelierWithTrustBundle.config.systemd.services.spire-agent.serviceConfig.ExecStart;
           execPreview =
             atelierPreview.config.systemd.services.spiffe-helper-monitoring-bot-token.serviceConfig.ExecStart;
           prepDefault =
@@ -407,11 +417,35 @@
           atelier-spire-regression = pkgs.runCommand "atelier-spire-regression" { } ''
             set -euo pipefail
 
-            # 1. spire-agent.conf に unix と systemd の両 WorkloadAttestor が含まれること
+            # 1. spire-agent.conf に unix と systemd の両 WorkloadAttestor が含まれること、
+            #    およびルート CA 有無に応じた切り替え (無い間は insecure_bootstrap 維持、有効時は trust_bundle_path)
             agent_conf=$(printf '%s\n' "${execAgent}" | awk '{print $NF}')
             grep -q 'WorkloadAttestor "unix"' "$agent_conf"
             grep -q 'WorkloadAttestor "systemd"' "$agent_conf"
             grep -q 'NodeAttestor "sshpop"' "$agent_conf"
+            ${
+              if hasUpstreamCa then
+                ''
+                  if grep -q 'insecure_bootstrap' "$agent_conf"; then
+                    echo "insecure_bootstrap must not be present in $agent_conf" >&2
+                    exit 1
+                  fi
+                  grep -q 'trust_bundle_path = "/etc/spire/upstream-ca.crt"' "$agent_conf"
+                ''
+              else
+                ''
+                  grep -q 'insecure_bootstrap = true' "$agent_conf"
+                ''
+            }
+
+            agent_tb_conf=$(printf '%s\n' "${execAgentWithTrustBundle}" | awk '{print $NF}')
+            if grep -q 'insecure_bootstrap' "$agent_tb_conf"; then
+              echo "insecure_bootstrap must not be present in $agent_tb_conf" >&2
+              exit 1
+            fi
+            grep -q 'trust_bundle_path = "/etc/spire/upstream-ca.crt"' "$agent_tb_conf"
+            grep -q 'trust_bundle_format = "pem"' "$agent_tb_conf"
+            grep -q 'rebootstrap_mode = "always"' "$agent_tb_conf"
 
             # 2. spiffe-helper が v0.12.4 を参照し、preview 有効時でも本番と preview の両ファイルが定義されること
             case "${execPreview}" in

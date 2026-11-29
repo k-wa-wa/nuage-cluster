@@ -35,6 +35,15 @@ spire-server:
       enabled: false
     memory:
       enabled: true
+  # 10 年寿命の固定ルート CA (SOPS + AVP 経由の Secret) で署名し、
+  # Server 自身の中間 CA (caTTL: 24h) は引き続きメモリ鍵で再起動ごとに作り直す
+  upstreamAuthority:
+    disk:
+      enabled: true
+      secret:
+        create: false
+        name: spire-upstream-ca
+  caTTL: 24h
   caSubject:
     country: JP
     organization: Nuage

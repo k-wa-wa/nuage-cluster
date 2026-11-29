@@ -16,6 +16,8 @@ let
   certFile = ./atelier-cert.pub;
   hasCert = builtins.pathExists certFile;
   hostCertPath = "/etc/spire/atelier-cert.pub";
+  hasUpstreamCa = builtins.pathExists ../../modules/spire-upstream-ca.crt;
+  trustBundlePath = "/etc/spire/upstream-ca.crt";
 in
 {
   imports = [
@@ -46,7 +48,10 @@ in
       group = "monitoring-bot-token";
       outputDir = "/run/monitoring-bot-token";
       fileMode = "0640";
-      conditionPathExists = [ hostCertPath ];
+      conditionPathExists = [
+        hostCertPath
+      ]
+      ++ lib.optional hasUpstreamCa trustBundlePath;
       jwtSvids = [
         {
           audience = "monitoring-pwa";
