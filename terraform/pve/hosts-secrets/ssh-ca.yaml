@@ -1,0 +1,25 @@
+private_key: ENC[AES256_GCM,data:bFmW6X+KKzudjG8QmANbeoMdahWOgdSyDqRYFkPsq9HIvGkjoacmwU+j9kvKdqzCMdxqiO/vnp4A/6RjB8Psa5J2goU2+Xz1zygbmg5tIsBNfhUJwgOnuhGfvD/5riqYdFmN94ueuCWk9//QseBwPj0BzGCWhfGlp1z2xsiUiDHUwy8xiwOpYPWjc3kOPBVvH/xUFykZGApM6yjL5SQypuLhKrhEI3Dm9v91hxHa+mnLs5sy+YqoyjQu0Z7fHy2Af8Q3uk6y05CWq48+vJG65pWAx/0orSl0z4SPyyOmDzvTm6MpGC5bRgK5WuwOODCNEsH44Sc/pKQ6lgt4GdUyngLp+uCRmnGMcXWYg+VAt6j64IA4n+7EFCjLCHKSWz5BmjeSp83tc+8JaAvwvGUe5jZdUlfdn/KhHZzd5OYzBZvhaHj9kHeFDEGbjfQZ8bfJarxTIjBa4oNkozbDV7m6rHRJ02e9bw6qY7ADFLrwuayIkiJdLetHuw2fGOuqPOnAE9q9T7H2RbRyRRvumxsTOQj6PNfzrQ3YpUBM,iv:1CGsoy06ymp0xn6lfg02S4CQXzd5nbKqPjTiKNsIViQ=,tag:sxR5EpbmRggR4vNmNTugkw==,type:str]
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSB3THVobWtJQUUxWDVXS1N4
+            ZVE0RGVJd290MlpvSnNVanAzMkJFWG50ZVhJClpRSmtTUkdiTTlZd0J4dGk3T2dD
+            dGQvdGNzd3FUVFJyVlZoRkZ1emtMeEUKLS0tIDQzSDliQ3ZhaFRXTGZ5a1M5UE8y
+            YVB5L205cHVEWUNSek5YOFQ5bHRSMGMK9WUWCxaU9Mg62pAXDM724zfoFiTRxyqN
+            0ZrCGWBqb0524rVc7NDyiSebM+T7oaZZ/l9i3XCnKDJrfKBT4CiDYg==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age17e67u5g3j9v6sxxrk448gsgmv9ldc2umqgad579du75fgjkjtcasatrhxr
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBtbEl2b1ZDU29aaWJwTUFw
+            RXJnclBETXAybk1Sd1dYWnJkOUZDMWU5UkJZClFBeWJyVkswWHRFOW9ERzNLZVg3
+            K29vUTlaamZoM1lkdEJtTDd4Sk1GR00KLS0tIFUveEhRNmNTM29RNVZ0N1VvSmhl
+            cC9kRGNiWWtPWnZGK1lPT0JwUVV2L1UKudUpN1f0KUJMIZ8Dt7uP6yLZt1ynYlE8
+            euN0x1A4I96g7beR25iuQ2RFFaqNZstBL/Qqm360j9/2AoM10XHXOQ==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1vesvx04kyv2nz4s2u3yn3h0msmra44lsn97n263nfr254zcckscq8nzyfq
+    lastmodified: "2026-11-29T05:35:49Z"
+    mac: ENC[AES256_GCM,data:O8/WfLGwHb0g333q8NIvrxkxiI6mCZTP872U56gNVwaIIz0kbeM4lYqVSq5DSWfTKbA7FHEgJTwzJZ2CPl50Dx0+0w9xLNSivsVOCBcHyWTtmALVQtYCi5PEjb3mZIuNmwH1nWmnFxEboNL0V6nJAYIMySA3lw4Gq1I38GIMX3A=,iv:U2ql/2P/OE5jTF7ZPur0w/aXzYieSmRP+8nrhs2fG3c=,tag:iHdokkZMdpi+PalT4WwWSQ==,type:str]
+    unencrypted_suffix: _unencrypted
+    version: 3.13.3
