@@ -13,7 +13,7 @@
     # spiffe-helper が ACL (nixos 読み取り可) で書き出す JWT-SVID を Bot / App トークンとして使う。
     botTokenFile = "/run/monitoring-bot-token/monitoring-pwa.jwt";
     appTokenFile = "/run/monitoring-bot-token/monitoring-pwa.jwt";
-    # ランナーがスレッドごとに用意する専用空ディレクトリを使う。
+    # ランナーの専用ディレクトリ（全スレッドで共有）を使う。
     workdir = null;
     # GH_TOKEN 等を引き継ぐため、atelier 共通の secrets.env を読み込む。
     envFile = "/var/lib/atelier/secrets.env";
