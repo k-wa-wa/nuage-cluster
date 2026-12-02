@@ -8,11 +8,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1795317746,
-        "narHash": "sha256-9kIS1FwuYyupMiwZVB1mybfSdkck6HFktOvUE5ZkUco=",
+        "lastModified": 1796221245,
+        "narHash": "sha256-C0472RBuutZrTO9hacIxTEqneSkwaysG+McdufVecvw=",
         "owner": "k-wa-wa",
         "repo": "nuage-autopilot5",
-        "rev": "2cd8b1f55d760222b5fc1c5e7bfd91eb1896e1ed",
+        "rev": "362e67a2fe52c2832cf24b827ba26db3a6d0b69a",
         "type": "github"
       },
       "original": {
