@@ -109,6 +109,15 @@ spiffe-oidc-discovery-provider:
       enabled: false
     certManager:
       enabled: false
+  # 既定の nginxinc/nginx-unprivileged はアーカイブ済みのため、後継の公式 slim イメージへ切り替える
+  # spire チャートを上げるときはこの上書きを見直し、既定が nginx/nginx-unprivileged に移ったら外す
+  insecureScheme:
+    nginx:
+      image:
+        registry: docker.io
+        repository: nginx/nginx-unprivileged
+        pullPolicy: IfNotPresent
+        tag: "1.31.10-alpine-slim"
   config:
     additionalDomains:
       - spiffe-oidc-discovery-provider.spire.svc
