@@ -11,7 +11,7 @@ data:
         - on-sync-failed
 
   service.webhook.pwa: |
-    url: http://monitoring-pwa-backend.nuage-monitoring-stack.svc.cluster.local/webhook/generic
+    url: http://monitoring-pwa-backend.nuage-monitoring-stack.svc.cluster.local/webhook/channels/argocd
     headers:
       - name: Content-Type
         value: application/json
@@ -30,10 +30,10 @@ data:
       pwa:
         method: POST
         body: |
-          {"title": "[ArgoCD] {{.app.metadata.name}} デプロイ完了", "body": "Syncが完了した。"}
+          {"username": "Argo CD", "level": "success", "text": "**[ArgoCD] {{.app.metadata.name}} デプロイ完了**\nSyncが完了した。", "url": "https://argocd.wpcapp.net/applications/{{.app.metadata.name}}"}
   template.app-sync-failed: |
     webhook:
       pwa:
         method: POST
         body: |
-          {"title": "[ArgoCD] {{.app.metadata.name}} Sync失敗", "body": "Syncに失敗した。"}
+          {"username": "Argo CD", "level": "error", "text": "**[ArgoCD] {{.app.metadata.name}} Sync失敗**\nSyncに失敗した。", "url": "https://argocd.wpcapp.net/applications/{{.app.metadata.name}}"}
