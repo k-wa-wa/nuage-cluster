@@ -8,11 +8,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1796221245,
-        "narHash": "sha256-C0472RBuutZrTO9hacIxTEqneSkwaysG+McdufVecvw=",
+        "lastModified": 1796316526,
+        "narHash": "sha256-1SthlrB1260FmhePOM3OtE31/D6XArnxLjL3bAmXyiA=",
         "owner": "k-wa-wa",
         "repo": "nuage-autopilot5",
-        "rev": "362e67a2fe52c2832cf24b827ba26db3a6d0b69a",
+        "rev": "2406f13f73ab827e3db3da340c239f127b64a271",
         "type": "github"
       },
       "original": {
@@ -90,11 +90,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1793533115,
-        "narHash": "sha256-knDGz8QaDv6KXkBDPsDC9mP4L1+yu+5r83WQ/BMUDKc=",
+        "lastModified": 1796354343,
+        "narHash": "sha256-8Um53KoWsbitOI/ddevfrPfAzk1L056GdQKVtp681NY=",
         "owner": "k-wa-wa",
         "repo": "nix-config",
-        "rev": "0973598fdf33afe43a70e33f1d0c6e3c387d5b62",
+        "rev": "28e0ad0ef6c4b5505ffc2f306f8a3a6542bf684f",
         "type": "github"
       },
       "original": {
