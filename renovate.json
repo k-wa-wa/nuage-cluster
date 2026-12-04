@@ -1,0 +1,20 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "github>k-wa-wa/nuage-workspace"
+  ],
+  "includePaths": [
+    "manifests/apps/**"
+  ],
+  "ignorePaths": [
+    "**/charts/**",
+    "manifests/bootstrap/**",
+    "nix/**",
+    "terraform/**"
+  ],
+  "kubernetes": {
+    "managerFilePatterns": [
+      "/^manifests/apps/.+\\.ya?ml$/"
+    ]
+  }
+}

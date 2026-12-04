@@ -117,6 +117,7 @@ spiffe-oidc-discovery-provider:
         registry: docker.io
         repository: nginx/nginx-unprivileged
         pullPolicy: IfNotPresent
+        # renovate: datasource=docker depName=docker.io/nginx/nginx-unprivileged
         tag: "1.31.10-alpine-slim"
   config:
     additionalDomains:

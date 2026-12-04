@@ -11,6 +11,7 @@ helmCharts:
       image:
         # 上流が Docker Hub から GitHub Container Registry に移行したため ghcr.io を参照する
         repository: ghcr.io/keel-hq/keel
+        # renovate: datasource=docker depName=ghcr.io/keel-hq/keel
         tag: 0.22.4
       helmProvider:
         # Argo CD 管理環境であり Helm release Secret の走査は不要なため無効化する
