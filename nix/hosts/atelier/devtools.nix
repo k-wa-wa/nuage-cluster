@@ -1,5 +1,5 @@
 # エージェントが各リポジトリをビルド・テストするためのツール。
-{ pkgs, ... }:
+{ config, pkgs, ... }:
 
 let
   # ghq でクローンし、Orca に登録する。リポジトリは Mac と同じ ~/ghq/<host>/<owner>/<repo> に置く。
@@ -67,6 +67,9 @@ in
     # Nix
     nixfmt-tree
 
+    # Browser (Playwright E2E)
+    chromium
+
     # Infrastructure & Kubernetes Tools
     opentofu
     terragrunt
@@ -76,4 +79,22 @@ in
     talosctl
     sops
   ];
+
+  # Playwright で日本語 UI を描画・スクリーンショット取得する際の文字化けを防ぐため最小限の日本語フォントを入れる。
+  fonts.packages = with pkgs; [
+    noto-fonts-cjk-sans
+  ];
+
+  # SSH セッションや対話シェル・非対話 zsh 向けに Playwright 用環境変数を定義する。
+  environment.variables = {
+    CHROMIUM_PATH = "/run/current-system/sw/bin/chromium";
+    # プロジェクトごとの ~/.cache/ms-playwright/ へのブラウザダウンロードを抑止する。
+    PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD = "1";
+  };
+
+  # environment.variables は linger 有効の systemd --user ユニットへ渡らないため、
+  # autopilot-task-* や autopilot-slack-bot-* を含む全ユーザーユニットにも既定環境変数を引き継ぐ。
+  systemd.user.extraConfig = ''
+    DefaultEnvironment="CHROMIUM_PATH=${config.environment.variables.CHROMIUM_PATH}" "PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=${config.environment.variables.PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD}"
+  '';
 }

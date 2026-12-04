@@ -2,7 +2,7 @@
 #
 # 本体は setup.sh が ~/.local/share/orca-ide に入れ、~/.local/bin/orca-ide から呼ぶ。
 # ここでは本体の更新で変わらないもの (ユニット・ライブラリ・ネットワーク) だけを定義する。
-{ pkgs, ... }:
+{ config, pkgs, ... }:
 
 let
   user = "nixos";
@@ -81,6 +81,10 @@ in
     ];
 
     environment = {
+      inherit (config.environment.variables)
+        CHROMIUM_PATH
+        PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD
+        ;
       ORCA_USER_DATA_PATH = "%h/.config/orca";
       # user ユニットには /etc/profile の環境変数が渡らないため、nix-ld の参照先を明示する。
       NIX_LD = "/run/current-system/sw/share/nix-ld/lib/ld.so";
