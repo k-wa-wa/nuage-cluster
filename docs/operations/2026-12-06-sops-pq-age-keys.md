@@ -80,8 +80,8 @@ done
 # 対象外 LXC 2 台には配置されていないこと (SSH 失敗を absent と誤認しないよう成否と存在を分ける)
 for h in egress-gateway chaos-monitor; do
   echo "=== $h ==="
-  if status=$(ssh -n "$h" 'test -e /var/lib/nix-provisioning/sops-age-key.txt && echo exists || echo absent'); then
-    if [ "$status" = "exists" ]; then
+  if key_state=$(ssh -n "$h" 'test -e /var/lib/nix-provisioning/sops-age-key.txt && echo exists || echo absent'); then
+    if [ "$key_state" = "exists" ]; then
       echo "NG: exists"
     else
       echo "OK: absent"
@@ -223,15 +223,15 @@ for h in "${TARGETS[@]}"; do
 done
 
 for h in "${EXCLUDED[@]}"; do
-  if ! status=$(ssh -n "$h" 'test -e /var/lib/nix-provisioning/sops-age-key.txt && echo exists || echo absent'); then
+  if ! key_state=$(ssh -n "$h" 'test -e /var/lib/nix-provisioning/sops-age-key.txt && echo exists || echo absent'); then
     echo "NG: $h への SSH 接続に失敗した (停止中であれば起動状態または cloud-config 定義を確認する)"
     exit 1
   fi
-  if [ "$status" = "exists" ]; then
+  if [ "$key_state" = "exists" ]; then
     echo "NG: $h に不要な sops-age-key.txt が存在する"
     exit 1
   fi
-  echo "OK: $h (sops-age-key.txt $status)"
+  echo "OK: $h (sops-age-key.txt $key_state)"
 done
 EOF
 ```
