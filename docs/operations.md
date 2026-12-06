@@ -274,7 +274,7 @@ autopilot5 の担当 CLI の優先順とモデルは `nix/hosts/atelier/models.y
 ~/setup.sh                        # すべて最新にする (orca-serve は再起動するが、セッションは残る)
                                   # リポジトリの本体も master を origin に揃える。別のブランチ・未 commit の変更・
                                   # origin に無い commit があるものは fetch だけにとどめ、一覧を出して失敗する
-ORCA_VERSION=1.4.238 ~/setup.sh   # Orca の版を指定する。スマホ・Mac の Orca と版を揃えるときに使う
+ORCA_IDE_VERSION=1.4.238 ~/setup.sh # Orca の版を指定する。スマホ・Mac の Orca と版を揃えるときに使う
 ```
 
 Orca を再起動すると、動いているエージェントのセッションは残るが、そのセッションの状態表示 (作業中・待機中) と
