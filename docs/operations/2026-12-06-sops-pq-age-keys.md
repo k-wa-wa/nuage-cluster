@@ -168,7 +168,7 @@ terragrunt --working-dir terraform/vpc/zone-private-k8s apply \
   -target=proxmox_virtual_environment_vm.bluray_extractor
 ```
 
-VM の起動と `nixos-bootstrap` の完了を待つ（数分かかる。完了後は `ssh_host_ed25519_key` も cloud-config から同じ値が注入されるため、`.ssh/known_hosts` でそのまま接続できる）。
+VM の起動と `nixos-bootstrap` の完了を待つ（6〜8 分程度かかる。`nixos-bootstrap` 完了前は `base-vm` イメージの仮ホスト鍵が使われるため通常の `ssh bluray-extractor` は `REMOTE HOST IDENTIFICATION HAS CHANGED` で弾かれるが、プロビジョニング途中の状態を確かめたい場合は `-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null` を付けて `systemctl status nixos-bootstrap` を確認する。完了後は `ssh_host_ed25519_key` に切り替わり、`.ssh/known_hosts` のまま接続できる）。
 
 ```bash
 # nixos-bootstrap 完了確認 (/var/lib/nixos-bootstrap-done の存在とサービス結果)
@@ -177,8 +177,8 @@ ssh bluray-extractor 'test -f /var/lib/nixos-bootstrap-done && echo "OK: bootstr
 # sops-age-key.txt の権限・所有者・行数・形式確認
 ssh bluray-extractor 'sudo stat -c "%a %U:%G %n" /var/lib/nix-provisioning/sops-age-key.txt && echo "lines=$(sudo cat /var/lib/nix-provisioning/sops-age-key.txt | wc -l) pq_key=$(sudo grep -c "^AGE-SECRET-KEY-PQ-1" /var/lib/nix-provisioning/sops-age-key.txt)" && sudo awk "/^# public key: / { print \"pubkey=\" \$4 }" /var/lib/nix-provisioning/sops-age-key.txt'
 
-# sops-nix 復号済みシークレットとタイマーの稼働確認
-ssh bluray-extractor 'sudo ls -la /run/secrets/pechka_minio_* && systemctl is-active pechka-extract.timer && systemctl --failed --no-pager'
+# sops-nix 復号済みシークレットとタイマーの稼働確認 (/run/secrets は 0751 のため一般ユーザー権限で glob 展開しない)
+ssh bluray-extractor 'sudo ls -la /run/secrets/ && systemctl is-active pechka-extract.timer && systemctl --failed --no-pager'
 ```
 
 ---
