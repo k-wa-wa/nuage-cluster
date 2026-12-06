@@ -138,15 +138,23 @@ trap cleanup EXIT
 
 : > "$TMP/pubkeys.tsv"
 for h in "${HOSTS[@]}"; do
-  age-keygen -pq -o "$TMP/$h" 2> /dev/null
-  if ! grep -q '^AGE-SECRET-KEY-PQ-1' "$TMP/$h"; then
+  if ! age-keygen -pq -o "$TMP/$h" 2> "$TMP/age-keygen.err"; then
+    cat "$TMP/age-keygen.err" >&2
     echo "Error: $h の PQ Age 秘密鍵生成に失敗した" >&2
     exit 1
   fi
+  if ! grep -q '^AGE-SECRET-KEY-PQ-1' "$TMP/$h"; then
+    echo "Error: $h の PQ Age 秘密鍵形式が不正である" >&2
+    exit 1
+  fi
 
-  pub=$(age-keygen -y "$TMP/$h")
-  if [[ "$pub" != age1pq1* ]]; then
+  if ! pub=$(age-keygen -y "$TMP/$h" 2> "$TMP/age-keygen.err"); then
+    cat "$TMP/age-keygen.err" >&2
     echo "Error: $h の PQ Age 公開鍵導出に失敗した" >&2
+    exit 1
+  fi
+  if [[ "$pub" != age1pq1* ]]; then
+    echo "Error: $h の PQ Age 公開鍵が age1pq1 で始まらない: $pub" >&2
     exit 1
   fi
 

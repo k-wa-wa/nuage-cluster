@@ -20,6 +20,10 @@ setup_mock_repo() {
   cat > "$dir/bin/age-keygen" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
+if [ "${MOCK_AGE_KEYGEN_FAIL:-0}" = "1" ]; then
+  echo "age-keygen: mock keygen error" >&2
+  exit 2
+fi
 if [ "${1:-}" = "-pq" ] && [ "${2:-}" = "-o" ]; then
   out="$3"
   seq_file="$(dirname "$0")/.age-seq"
@@ -29,7 +33,11 @@ if [ "${1:-}" = "-pq" ] && [ "${2:-}" = "-o" ]; then
   fi
   seq=$((seq + 1))
   echo "$seq" > "$seq_file"
-  pub="age1pq1mockpubkey000${seq}"
+  if [ "${MOCK_AGE_KEYGEN_BAD_PUB:-0}" = "1" ]; then
+    pub="age1nonpqmockpubkey000${seq}"
+  else
+    pub="age1pq1mockpubkey000${seq}"
+  fi
   sec="AGE-SECRET-KEY-PQ-1MOCKSECRETKEY000${seq}"
   cat > "$out" <<KEY
 # created: 2026-12-06T00:00:00Z
@@ -69,6 +77,10 @@ if [ "$1" = "set" ]; then
   jq --arg h "$host" --arg v "$val" '.[$h] = $v' "$file" > "${file}.tmp"
   mv "${file}.tmp" "$file"
 elif [ "$1" = "encrypt" ]; then
+  if [ "${MOCK_SOPS_FAIL_ENCRYPT:-0}" = "1" ]; then
+    echo "MOCK SOPS ENCRYPT FAILURE" >&2
+    exit 1
+  fi
   cat "${@: -1}"
 else
   exit 1
@@ -145,5 +157,30 @@ host_count=$(jq 'keys | length' "$d2/terraform/pve/hosts-secrets/sops-age-keys.y
 for h in lb-1 lb-2 lb-3 pg-cluster-1 pg-cluster-2 pg-cluster-3 swfs-cluster-1 swfs-cluster-2 swfs-cluster-3 mainframe atelier bluray-extractor; do
   jq -e --arg h "$h" '.[$h] | contains("AGE-SECRET-KEY-PQ-1")' "$d2/terraform/pve/hosts-secrets/sops-age-keys.yaml" >/dev/null
 done
+
+echo "=== Test 7: Fails with error message when age-keygen fails ==="
+d3=$(setup_mock_repo t3)
+if err_t7=$(cd "$d3" && PATH="$d3/bin:$PATH" MOCK_AGE_KEYGEN_FAIL=1 bash scripts/gen-host-age-keys.sh lb-1 2>&1); then
+  echo "FAIL: age-keygen failure should abort" >&2
+  exit 1
+fi
+grep -q "age-keygen: mock keygen error" <<<"$err_t7"
+grep -q "PQ Age 秘密鍵生成に失敗" <<<"$err_t7"
+[ ! -e "$d3/terraform/pve/hosts-secrets/sops-age-keys.yaml" ]
+
+echo "=== Test 8: Fails when derived public key does not start with age1pq1 ==="
+if err_t8=$(cd "$d3" && PATH="$d3/bin:$PATH" MOCK_AGE_KEYGEN_BAD_PUB=1 bash scripts/gen-host-age-keys.sh lb-1 2>&1); then
+  echo "FAIL: non-PQ public key should fail" >&2
+  exit 1
+fi
+grep -q "age1pq1 で始まらない" <<<"$err_t8"
+[ ! -e "$d3/terraform/pve/hosts-secrets/sops-age-keys.yaml" ]
+
+echo "=== Test 9: Initial sops encrypt failure leaves no sops-age-keys.yaml ==="
+if (cd "$d3" && PATH="$d3/bin:$PATH" MOCK_SOPS_FAIL_ENCRYPT=1 bash scripts/gen-host-age-keys.sh lb-1 >/dev/null 2>&1); then
+  echo "FAIL: sops encrypt failure should abort" >&2
+  exit 1
+fi
+[ ! -e "$d3/terraform/pve/hosts-secrets/sops-age-keys.yaml" ]
 
 echo "All gen-host-age-keys.sh tests passed!"

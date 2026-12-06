@@ -5,6 +5,7 @@ PQC（耐量子暗号）移行計画（`k-wa-wa/nuage-cluster#174`）のステ�
 ## 位置づけと前提
 
 - 本手順は PR 2-B-1 のマージ後に実施する実作業である。
+- **PR 2-B-1 マージ後の注意事項**: PR 2-B-1 を `master` にマージしてから手順 1 で `terraform/pve/hosts-secrets/sops-age-keys.yaml` を生成・マージするまでの間は、`data "sops_file"` が未作成の `sops-age-keys.yaml` を参照するため、`terraform/pve/hosts-secrets`・`terraform/vpc/zone-dev`・`terraform/vpc/zone-private-k8s` の 3 スタックで `terragrunt plan` / `apply` が失敗する（特に `zone-private-k8s` は影響範囲が広い）。PR 2-B-1 のマージ後、間を空けずにすぐ手順 1 を実施すること。
 - `sops-install-secrets` は `sops.age.keyFile` 指定先が存在しないとエラーで失敗するため、PR 2-B-1 には NixOS 側の `sops.age.keyFile` 設定を含めていない。全 12 ホストへの `sops-age-key.txt` 配置と検証を完了した後に、別 PR（2-B-2）で NixOS 側の切り替えを行う。
 - 対象ホスト（12 台）:
   - LXC（10 台）: `lb-1`, `lb-2`, `lb-3`, `pg-cluster-1`, `pg-cluster-2`, `pg-cluster-3`, `swfs-cluster-1`, `swfs-cluster-2`, `swfs-cluster-3`, `mainframe`
@@ -82,13 +83,21 @@ LXC 10 台（コンテナ内）および対象外 LXC 2 台を確認する。な
 # 対象 LXC 10 台の確認 (権限 600、所有者 root:root、行数 3、PQ 秘密鍵 1 行、公開鍵行表示)
 for h in lb-1 lb-2 lb-3 pg-cluster-1 pg-cluster-2 pg-cluster-3 swfs-cluster-1 swfs-cluster-2 swfs-cluster-3 mainframe; do
   echo "=== $h ==="
-  ssh -n "$h" 'sudo stat -c "%a %U:%G %n" /var/lib/nix-provisioning/sops-age-key.txt && echo "lines=$(sudo wc -l < /var/lib/nix-provisioning/sops-age-key.txt) pq_key=$(sudo grep -c "^AGE-SECRET-KEY-PQ-1" /var/lib/nix-provisioning/sops-age-key.txt)" && sudo awk "/^# public key: / { print \"pubkey=\" \$4 }" /var/lib/nix-provisioning/sops-age-key.txt'
+  ssh -n "$h" 'sudo stat -c "%a %U:%G %n" /var/lib/nix-provisioning/sops-age-key.txt && echo "lines=$(sudo cat /var/lib/nix-provisioning/sops-age-key.txt | wc -l) pq_key=$(sudo grep -c "^AGE-SECRET-KEY-PQ-1" /var/lib/nix-provisioning/sops-age-key.txt)" && sudo awk "/^# public key: / { print \"pubkey=\" \$4 }" /var/lib/nix-provisioning/sops-age-key.txt'
 done
 
-# 対象外 LXC 2 台には配置されていないこと
+# 対象外 LXC 2 台には配置されていないこと (SSH 失敗を absent と誤認しないよう成否と存在を分ける)
 for h in egress-gateway chaos-monitor; do
   echo "=== $h ==="
-  ssh -n "$h" 'test ! -e /var/lib/nix-provisioning/sops-age-key.txt && echo "OK: absent" || echo "NG: exists"'
+  if status=$(ssh -n "$h" 'test -e /var/lib/nix-provisioning/sops-age-key.txt && echo exists || echo absent'); then
+    if [ "$status" = "exists" ]; then
+      echo "NG: exists"
+    else
+      echo "OK: absent"
+    fi
+  else
+    echo "NG: ssh failed"
+  fi
 done
 ```
 
@@ -131,7 +140,7 @@ terragrunt --working-dir terraform/vpc/zone-dev apply
 配置結果を確認する。
 
 ```bash
-ssh atelier 'sudo stat -c "%a %U:%G %n" /var/lib/nix-provisioning/sops-age-key.txt && echo "lines=$(sudo wc -l < /var/lib/nix-provisioning/sops-age-key.txt) pq_key=$(sudo grep -c "^AGE-SECRET-KEY-PQ-1" /var/lib/nix-provisioning/sops-age-key.txt)" && sudo awk "/^# public key: / { print \"pubkey=\" \$4 }" /var/lib/nix-provisioning/sops-age-key.txt'
+ssh atelier 'sudo stat -c "%a %U:%G %n" /var/lib/nix-provisioning/sops-age-key.txt && echo "lines=$(sudo cat /var/lib/nix-provisioning/sops-age-key.txt | wc -l) pq_key=$(sudo grep -c "^AGE-SECRET-KEY-PQ-1" /var/lib/nix-provisioning/sops-age-key.txt)" && sudo awk "/^# public key: / { print \"pubkey=\" \$4 }" /var/lib/nix-provisioning/sops-age-key.txt'
 ```
 
 ---
@@ -175,7 +184,7 @@ VM の起動と `nixos-bootstrap` の完了を待つ（数分かかる。完了�
 ssh bluray-extractor 'test -f /var/lib/nixos-bootstrap-done && echo "OK: bootstrap done" && systemctl status nixos-bootstrap --no-pager -n 10'
 
 # sops-age-key.txt の権限・所有者・行数・形式確認
-ssh bluray-extractor 'sudo stat -c "%a %U:%G %n" /var/lib/nix-provisioning/sops-age-key.txt && echo "lines=$(sudo wc -l < /var/lib/nix-provisioning/sops-age-key.txt) pq_key=$(sudo grep -c "^AGE-SECRET-KEY-PQ-1" /var/lib/nix-provisioning/sops-age-key.txt)" && sudo awk "/^# public key: / { print \"pubkey=\" \$4 }" /var/lib/nix-provisioning/sops-age-key.txt'
+ssh bluray-extractor 'sudo stat -c "%a %U:%G %n" /var/lib/nix-provisioning/sops-age-key.txt && echo "lines=$(sudo cat /var/lib/nix-provisioning/sops-age-key.txt | wc -l) pq_key=$(sudo grep -c "^AGE-SECRET-KEY-PQ-1" /var/lib/nix-provisioning/sops-age-key.txt)" && sudo awk "/^# public key: / { print \"pubkey=\" \$4 }" /var/lib/nix-provisioning/sops-age-key.txt'
 
 # sops-nix 復号済みシークレットとタイマーの稼働確認
 ssh bluray-extractor 'sudo ls -la /run/secrets/pechka_minio_* && systemctl is-active pechka-extract.timer && systemctl --failed --no-pager'
@@ -210,7 +219,7 @@ sha256_stdin() {
 for h in "${TARGETS[@]}"; do
   expected_sha=$(sops -d --extract "[\"$h\"]" terraform/pve/hosts-secrets/sops-age-keys.yaml | sha256_stdin)
   expected_pub=$(sops -d --extract "[\"$h\"]" terraform/pve/hosts-secrets/sops-age-keys.yaml | age-keygen -y)
-  remote_info=$(ssh -n "$h" 'sudo stat -c "%a %U:%G" /var/lib/nix-provisioning/sops-age-key.txt && sudo wc -l < /var/lib/nix-provisioning/sops-age-key.txt && sudo sha256sum /var/lib/nix-provisioning/sops-age-key.txt | awk "{print \$1}"' | tr '\n' ' ')
+  remote_info=$(ssh -n "$h" 'sudo stat -c "%a %U:%G" /var/lib/nix-provisioning/sops-age-key.txt && sudo cat /var/lib/nix-provisioning/sops-age-key.txt | wc -l && sudo sha256sum /var/lib/nix-provisioning/sops-age-key.txt | awk "{print \$1}"' | tr '\n' ' ')
   read -r mode owner lines actual_sha <<< "$remote_info"
   if [ "$mode" != "600" ] || [ "$owner" != "root:root" ] || [ "$lines" != "3" ] || [ "$actual_sha" != "$expected_sha" ]; then
     echo "NG: $h (mode=$mode owner=$owner lines=$lines sha_match=$([ "$actual_sha" = "$expected_sha" ] && echo yes || echo no))"
@@ -220,11 +229,15 @@ for h in "${TARGETS[@]}"; do
 done
 
 for h in "${EXCLUDED[@]}"; do
-  if ssh -n "$h" 'test -e /var/lib/nix-provisioning/sops-age-key.txt'; then
+  if ! status=$(ssh -n "$h" 'test -e /var/lib/nix-provisioning/sops-age-key.txt && echo exists || echo absent'); then
+    echo "NG: $h への SSH 接続に失敗した (停止中であれば起動状態または cloud-config 定義を確認する)"
+    exit 1
+  fi
+  if [ "$status" = "exists" ]; then
     echo "NG: $h に不要な sops-age-key.txt が存在する"
     exit 1
   fi
-  echo "OK: $h (sops-age-key.txt absent)"
+  echo "OK: $h (sops-age-key.txt $status)"
 done
 EOF
 ```
