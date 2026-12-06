@@ -9,7 +9,9 @@ TMP_DIR="$(mktemp -d)"
 cleanup() {
   rm -rf "$TMP_DIR"
 }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 INPUT_FILE="$TMP_DIR/input.yaml"
 cat > "$INPUT_FILE"
@@ -53,7 +55,10 @@ awk -v outdir="$DOCS_DIR" '
 
 LC_ALL=C
 for doc in "$DOCS_DIR"/doc_*.yaml; do
-  [ -e "$doc" ] || continue
+  if [ ! -e "$doc" ]; then
+    echo "ERROR: split document not found: $doc" >&2
+    exit 1
+  fi
 
   # プレースホルダー候補が無ければ 1 バイトも改変せず素通しする
   if ! grep -q '<path:' "$doc"; then

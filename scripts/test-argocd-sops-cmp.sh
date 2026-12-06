@@ -29,6 +29,11 @@ set -euo pipefail
 if [ -n "${SOPS_CALL_LOG:-}" ]; then
   printf '%s\n' "$*" >> "$SOPS_CALL_LOG"
 fi
+if [ "${SOPS_SEND_TERM:-0}" = "1" ]; then
+  kill -TERM "$PPID"
+  sleep 1
+  exit 0
+fi
 if [ "${SOPS_MOCK_FAIL:-0}" = "1" ]; then
   echo "mock sops decryption failure" >&2
   exit 1
@@ -118,6 +123,7 @@ cmp -s "$d2/doc2_cm_comment.yaml" "$d2/out_doc2.yaml"
 
 [ "$(yq 'select(.kind == "Secret") | .stringData["api-key"]' "$d2/output.yaml")" = "secret-api-token" ]
 [ "$(yq 'select(.kind == "Secret") | .stringData["sub-key"]' "$d2/output.yaml")" = "prod-sub-value" ]
+[ -z "$(find "$d2/tmp" -mindepth 1)" ]
 
 echo "=== Test 3: Same SOPS file referenced across multiple keys and docs is decrypted only once ==="
 d3="$(setup_case t3)"
@@ -149,6 +155,7 @@ EOF
 [ "$(yq 'select(.metadata.name == "sec-1") | .stringData.k2' "$d3/output.yaml")" = "v2" ]
 [ "$(yq 'select(.metadata.name == "sec-2") | .stringData.k3' "$d3/output.yaml")" = "v3" ]
 [ "$(yq 'select(.metadata.name == "sec-2") | .stringData.k1_again' "$d3/output.yaml")" = "v1" ]
+[ -z "$(find "$d3/tmp" -mindepth 1)" ]
 
 echo "=== Test 4: Multiline PEM certificate and private key preserve newlines and indentation ==="
 d4="$(setup_case t4)"
@@ -177,6 +184,7 @@ EOF
 (cd "$d4" && PATH="$d4/bin:$PATH" TMPDIR="$d4/tmp" bash "$SCRIPT" < "$d4/input.yaml" > "$d4/output.yaml")
 [ "$(yq '.stringData["tls.crt"]' "$d4/output.yaml")" = "$(yq '.UPSTREAM_CA_CRT' "$d4/secrets.yaml")" ]
 [ "$(yq '.stringData["tls.key"]' "$d4/output.yaml")" = "$(yq '.UPSTREAM_CA_KEY' "$d4/secrets.yaml")" ]
+[ -z "$(find "$d4/tmp" -mindepth 1)" ]
 
 echo "=== Test 5: Unquoted numbers, booleans, special chars (:, #, $), empty string, and inline substrings ==="
 d5="$(setup_case t5)"
@@ -213,6 +221,7 @@ EOF
 [ "$(yq '.stringData.empty_val | tag' "$d5/output.yaml")" = "!!str" ]
 [ "$(yq '.stringData.empty_val' "$d5/output.yaml")" = "" ]
 [ "$(yq '.stringData.dsn' "$d5/output.yaml")" = 'postgres://appuser:p@ss#1$2@pg:5432/db' ]
+[ -z "$(find "$d5/tmp" -mindepth 1)" ]
 
 echo "=== Test 6: Fail-closed error cases ==="
 d6="$(setup_case t6)"
@@ -269,6 +278,23 @@ for broken in '<path:secrets.yaml>' '<path:secrets.yaml#VALID_KEY'; do
 done
 
 # 失敗ケース終了後も TMPDIR に一時ファイルが残らないこと
+[ -z "$(find "$d6/tmp" -mindepth 1)" ]
+
+# 6g: SIGTERM 中断時に残余ドキュメントへ進まず非 0 で終了し、TMPDIR も削除されること
+cat > "$d6/term_input.yaml" <<'EOF'
+kind: Secret
+stringData:
+  k: <path:secrets.yaml#VALID_KEY>
+---
+kind: ConfigMap
+data:
+  trailing: "should-not-be-emitted-after-term"
+EOF
+if (cd "$d6" && PATH="$d6/bin:$PATH" TMPDIR="$d6/tmp" SOPS_SEND_TERM=1 bash "$SCRIPT" < "$d6/term_input.yaml" > "$d6/term_out.yaml" 2>/dev/null); then
+  echo "FAIL: SIGTERM interruption should fail with non-zero exit" >&2
+  exit 1
+fi
+! grep -q "should-not-be-emitted-after-term" "$d6/term_out.yaml"
 [ -z "$(find "$d6/tmp" -mindepth 1)" ]
 
 if command -v kustomize >/dev/null 2>&1; then
