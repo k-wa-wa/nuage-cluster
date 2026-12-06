@@ -366,6 +366,7 @@
         base-lxc = mkBaseLxc;
         base-vm = mkBaseVm;
         spiffe-helper = nixpkgs.legacyPackages.${system}.callPackage ./pkgs/spiffe-helper { };
+        ai-agent-metrics = nixpkgs.legacyPackages.${system}.callPackage ./pkgs/ai-agent-metrics { };
       });
 
       checks.x86_64-linux =
@@ -416,6 +417,39 @@
         in
         {
           spiffe-helper-pkg = self.packages.x86_64-linux.spiffe-helper;
+          ai-agent-metrics-pkg = self.packages.x86_64-linux.ai-agent-metrics;
+          atelier-ai-metrics-regression =
+            let
+              execMetrics =
+                atelierDefault.config.systemd.user.services.ai-agent-metrics-collector.serviceConfig.ExecStart;
+              hasEtcRates = builtins.hasAttr "ai-agent-metrics/rates.yaml" atelierDefault.config.environment.etc;
+              hasLegacyEtcRates = builtins.hasAttr "autopilot5/rates.yaml" atelierDefault.config.environment.etc;
+            in
+            pkgs.runCommand "atelier-ai-metrics-regression" { } ''
+              set -euo pipefail
+
+              case "${execMetrics}" in
+                */bin/ai-agent-metrics-collector\ --rates-file\ /etc/ai-agent-metrics/rates.yaml) ;;
+                *) echo "unexpected ExecStart: ${execMetrics}" >&2; exit 1 ;;
+              esac
+              ${lib.optionalString (!hasEtcRates) ''
+                echo "environment.etc.\"ai-agent-metrics/rates.yaml\" is missing" >&2
+                exit 1
+              ''}
+              ${lib.optionalString hasLegacyEtcRates ''
+                echo "legacy environment.etc.\"autopilot5/rates.yaml\" must not exist" >&2
+                exit 1
+              ''}
+
+              HOME="$TMPDIR" XDG_DATA_HOME="$TMPDIR/share" \
+                ${self.packages.x86_64-linux.ai-agent-metrics}/bin/ai-agent-metrics-collector \
+                --rates-file ${./hosts/atelier/rates.yaml} \
+                --state-file "$TMPDIR/state.json" \
+                --dry-run
+
+              mkdir -p "$out"
+              touch "$out/passed"
+            '';
           atelier-spire-regression = pkgs.runCommand "atelier-spire-regression" { } ''
             set -euo pipefail
 

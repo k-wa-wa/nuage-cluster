@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ai-agent-metrics"
+version = "0.1.0"
+description = "AI Agent usage metrics collector for VictoriaMetrics"
+requires-python = ">=3.11"
+dependencies = [
+    "pyyaml",
+]
+
+[project.scripts]
+ai-agent-metrics-collector = "ai_agent_metrics.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["ai_agent_metrics*"]
