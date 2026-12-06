@@ -41,6 +41,13 @@ creation_rules:
           - *admin_key
           - *master_key
 
+  # ホストごとの PQ Age 秘密鍵 (scripts/gen-host-age-keys.sh が書く)。ホスト自身には開かせない。
+  - path_regex: terraform/pve/hosts-secrets/sops-age-keys\.yaml$
+    key_groups:
+      - age:
+          - *admin_key
+          - *master_key
+
   # SPIRE sshpop 用 SSH CA 秘密鍵 (人間が生成・管理する)。ホスト自身や Argo CD には開かせない。
   - path_regex: terraform/pve/hosts-secrets/ssh-ca\.yaml$
     key_groups:
