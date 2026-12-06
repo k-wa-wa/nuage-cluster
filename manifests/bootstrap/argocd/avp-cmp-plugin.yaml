@@ -11,5 +11,5 @@ data:
       name: argocd-vault-plugin-kustomize
     spec:
       generate:
-        command: ["sh", "-c"]
-        args: ["kustomize build --enable-helm . | argocd-vault-plugin generate -"]
+        command: ["bash", "-euo", "pipefail", "-c"]
+        args: ["kustomize build --enable-helm . | /home/argocd/cmp-server/scripts/sops-replace.sh"]

@@ -7,6 +7,14 @@ resources:
 - https://raw.githubusercontent.com/argoproj/argo-cd/v3.5.7/manifests/install.yaml
 - avp-cmp-plugin.yaml
 
+# sops-replace.sh を独立スクリプトから ConfigMap 化し、テストからの直接参照と両立する
+configMapGenerator:
+- name: cmp-scripts
+  files:
+  - sops-replace.sh
+  options:
+    disableNameSuffixHash: true
+
 # Argo CD v3.5.7 で検出された Critical 脆弱性（CVE-2026-31789, CVE-2026-33186 等）に対応するためイメージタグを上書きする。
 # Argo CD 本体をバージョンアップ（v3.6系以降等）する際は、upstream 側のイメージタグを確認し、この上書きを見直すか外すこと。
 images:
@@ -124,20 +132,26 @@ patches:
       template:
         spec:
           initContainers:
-            - name: download-avp
+            - name: download-sops-tools
               image: alpine:3.22
               command: ["sh", "-c"]
               args:
                 - |
-                  wget -O /custom-tools/argocd-vault-plugin https://github.com/argoproj-labs/argocd-vault-plugin/releases/download/v1.18.1/argocd-vault-plugin_1.18.1_linux_amd64
-                  chmod +x /custom-tools/argocd-vault-plugin
+                  set -eu
+                  wget -q -O /custom-tools/sops "https://github.com/getsops/sops/releases/download/v3.13.3/sops-v3.13.3.linux.amd64"
+                  wget -q -O /custom-tools/yq "https://github.com/mikefarah/yq/releases/download/v4.53.2/yq_linux_amd64"
+                  printf '%s  %s\n' \
+                    "e5bec3346a873ae91d871550f3e698c1aad962aff462a080e40f25fde17fef6b" "/custom-tools/sops" \
+                    "d56bf5c6819e8e696340c312bd70f849dc1678a7cda9c2ad63eebd906371d56b" "/custom-tools/yq" \
+                    | sha256sum -c -
+                  chmod +x /custom-tools/sops /custom-tools/yq
               volumeMounts:
                 - name: custom-tools
                   mountPath: /custom-tools
           # ─────────────────────────────────────────────────────────────
           containers:
             - name: argocd-vault-plugin-kustomize
-              # AVP実行環境には、kustomizeやgitが元から入っているArgo CD公式イメージを使います
+              # SOPS CMP 実行環境には、kustomize や git が元から入っている Argo CD 公式イメージを使う
               image: quay.io/argoproj/argocd:v3.5.7
               command: [/var/run/argocd/argocd-cmp-server]
               env:
@@ -156,15 +170,24 @@ patches:
                 - name: cmp-plugin
                   mountPath: /home/argocd/cmp-server/config/plugin.yaml
                   subPath: kustomize-avp.yaml
+                - name: cmp-scripts
+                  mountPath: /home/argocd/cmp-server/scripts
                 - name: sops-age-key
                   mountPath: /home/argocd/.config/sops/age
                 # バイナリが置かれた共有ボリュームをマウント
                 - name: custom-tools
                   mountPath: /custom-tools
+                # 復号キャッシュを一時保存するメモリ上の /tmp（ディスク書き出しを防ぐ）
+                - name: cmp-tmp
+                  mountPath: /tmp
           volumes:
             - name: cmp-plugin
               configMap:
                 name: cmp-plugin
+            - name: cmp-scripts
+              configMap:
+                name: cmp-scripts
+                defaultMode: 0755
             - name: sops-age-key
               secret:
                 secretName: sops-age-key
@@ -174,3 +197,6 @@ patches:
             # 共有ボリュームの定義
             - name: custom-tools
               emptyDir: {}
+            - name: cmp-tmp
+              emptyDir:
+                medium: Memory

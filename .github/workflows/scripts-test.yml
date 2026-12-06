@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - "scripts/**"
+      - "manifests/bootstrap/argocd/**"
       - ".sops.yaml"
       - ".github/workflows/scripts-test.yml"
 
@@ -16,6 +17,16 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Install mikefarah/yq v4.53.2
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/bin"
+          curl -fsSL -o "$RUNNER_TEMP/bin/yq" \
+            "https://github.com/mikefarah/yq/releases/download/v4.53.2/yq_linux_amd64"
+          echo "d56bf5c6819e8e696340c312bd70f849dc1678a7cda9c2ad63eebd906371d56b  $RUNNER_TEMP/bin/yq" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/bin/yq"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
       - name: Run gen-host-keys.sh regression tests
         run: bash scripts/test-gen-host-keys.sh
 
@@ -24,3 +35,6 @@ jobs:
 
       - name: Run gen-spire-upstream-ca.sh regression tests
         run: bash scripts/test-gen-spire-upstream-ca.sh
+
+      - name: Run argocd sops-replace.sh regression tests
+        run: bash scripts/test-argocd-sops-cmp.sh
