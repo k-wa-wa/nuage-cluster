@@ -3,7 +3,7 @@
 # 初回にも更新にも使う。何度実行してもよい。
 #
 #   ~/setup.sh                          # すべて最新にする
-#   ORCA_VERSION=1.4.238 ~/setup.sh     # Orca の版を指定する (スマホ・Mac の Orca と揃えるとき)
+#   ORCA_IDE_VERSION=1.4.238 ~/setup.sh # Orca の版を指定する (スマホ・Mac の Orca と揃えるとき)
 #
 # 事前に /var/lib/atelier/secrets.env へ GH_TOKEN=<bot-wa-wa の token> を置いておく。
 
@@ -106,7 +106,8 @@ git config --file "$HOME/.gitconfig" user.email "${id}+${login}@users.noreply.gi
 echo "$login"
 
 echo "== Orca"
-version="${ORCA_VERSION:-$(curl -fsSL https://api.github.com/repos/stablyai/orca/releases/latest | jq -r .tag_name)}"
+# Orca 内のターミナルは組み込みデーモン用に ORCA_VERSION を自動設定するため、版指定は別名にする。
+version="${ORCA_IDE_VERSION:-$(curl -fsSL https://api.github.com/repos/stablyai/orca/releases/latest | jq -r .tag_name)}"
 version="${version#v}"
 dest="$ORCA_ROOT/$version"
 if [ -x "$dest/orca-ide" ]; then
