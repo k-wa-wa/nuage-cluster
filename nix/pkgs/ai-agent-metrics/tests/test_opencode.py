@@ -2,6 +2,7 @@
 
 from contextlib import closing
 import json
+import os
 import sqlite3
 import tempfile
 import unittest
@@ -9,6 +10,12 @@ from pathlib import Path
 from unittest import mock
 
 from ai_agent_metrics import MetricsCollector
+
+
+def _repo_rates_path() -> str:
+    return os.environ.get("AI_METRICS_REPO_RATES") or str(
+        Path(__file__).resolve().parents[3] / "hosts" / "atelier" / "rates.yaml"
+    )
 
 
 class TestOpenCodeMetrics(unittest.TestCase):
@@ -20,19 +27,7 @@ class TestOpenCodeMetrics(unittest.TestCase):
             (worktree / ".git/HEAD").write_text("ref: refs/heads/feat/foo\n")
             path = root / "opencode.db"
             state = str(root / "state.json")
-            rates_path = root / "rates.yaml"
-            rates_path.write_text(
-                "big-pickle:\n"
-                "  input: 0\n"
-                "  output: 0\n"
-                "  cache_read: 0\n"
-                "  cache_creation: 0\n"
-                "gpt-6.2-sol:\n"
-                "  input: 2.00\n"
-                "  output: 10.00\n"
-                "  cache_read: 0.10\n",
-                encoding="utf-8",
-            )
+            rates = _repo_rates_path()
             model = {"providerID": "opencode", "id": "big-pickle"}
             tokens = {"input": 10, "output": 20, "reasoning": 3, "cache": {"read": 4, "write": 5}}
             assistant = {"model": model, "tokens": tokens, "cost": 0, "time": {"completed": 100}}
@@ -56,7 +51,7 @@ class TestOpenCodeMetrics(unittest.TestCase):
                 )
                 db.commit()
 
-                collector = MetricsCollector(state, "http://localhost", rates_file=str(rates_path))
+                collector = MetricsCollector(state, "http://localhost", rates_file=rates)
                 with mock.patch.object(collector, "calculate_cost_usd", wraps=collector.calculate_cost_usd) as cost:
                     collector.collect_opencode(path)
                     cost.assert_called_once_with(
@@ -92,7 +87,7 @@ class TestOpenCodeMetrics(unittest.TestCase):
                 )
                 collector._save_state()
 
-                resumed = MetricsCollector(state, "http://localhost", rates_file=str(rates_path))
+                resumed = MetricsCollector(state, "http://localhost", rates_file=rates)
                 resumed.collect_opencode(path)
                 self.assertEqual(resumed.state["counters"], series)
                 db.execute(

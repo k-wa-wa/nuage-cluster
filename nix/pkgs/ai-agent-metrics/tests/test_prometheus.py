@@ -1,6 +1,5 @@
 """prometheus モジュールの単体テスト"""
 
-import datetime
 import glob
 from io import BytesIO
 import json
@@ -14,13 +13,10 @@ import urllib.error
 
 from ai_agent_metrics import MetricsCollector
 
-PROM_RATES = {
-    "claude-opus-5-5": {"input": 4.0, "output": 20.0, "cache_read": 0.2, "cache_creation": 5.0},
-    "gemini-3.8-flash": [
-        {"from": None, "until": datetime.date(2026, 12, 31), "rates": {"input": 0.75, "output": 3.75, "cache_read": 0.075}},
-        {"from": datetime.date(2027, 1, 1), "until": None, "rates": {"input": 1.50, "output": 7.50, "cache_read": 0.15}},
-    ],
-}
+def _repo_rates_path() -> str:
+    return os.environ.get("AI_METRICS_REPO_RATES") or str(
+        Path(__file__).resolve().parents[3] / "hosts" / "atelier" / "rates.yaml"
+    )
 
 
 class TestPrometheus(unittest.TestCase):
@@ -36,7 +32,7 @@ class TestPrometheus(unittest.TestCase):
             state_file=self.state_file,
             vm_url="http://localhost:8427",
             dry_run=True,
-            rates=PROM_RATES,
+            rates_file=_repo_rates_path(),
         )
         collector.state["counters"]["tokens"] = {
             'agent="claude",branch="main",model="claude-opus-5-5",phase="implement",repo="nuage-cluster",task="日本語タスク名",type="input"': 100,
@@ -59,7 +55,7 @@ class TestPrometheus(unittest.TestCase):
             state_file=self.state_file,
             vm_url="http://localhost:8427",
             dry_run=False,
-            rates=PROM_RATES,
+            rates_file=_repo_rates_path(),
         )
         collector.state["counters"]["tokens"]["test_token"] = 100
         collector.send_to_victoriametrics = mock.MagicMock(side_effect=RuntimeError("connection refused"))
@@ -79,7 +75,7 @@ class TestPrometheus(unittest.TestCase):
             state_file=self.state_file,
             vm_url="http://localhost:8427",
             dry_run=False,
-            rates=PROM_RATES,
+            rates_file=_repo_rates_path(),
         )
 
         with mock.patch(
@@ -159,7 +155,7 @@ class TestPrometheus(unittest.TestCase):
             state_file=self.state_file,
             vm_url="http://localhost:8427",
             dry_run=True,
-            rates=PROM_RATES,
+            rates_file=_repo_rates_path(),
         )
         collector.state["cid_to_meta"]["conv-cost"] = {
             "repo": "nuage-cluster",

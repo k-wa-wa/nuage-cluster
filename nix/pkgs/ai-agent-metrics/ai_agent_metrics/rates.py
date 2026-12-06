@@ -28,7 +28,24 @@ def _local_today() -> datetime.date:
 
 
 class _UniqueKeySafeLoader(yaml.SafeLoader):
-    """YAML マッピング内の重複キーを ValueError として拒否する SafeLoader"""
+    """YAML マッピング内の重複キーおよび曖昧な 8 進・60 進数値表記を拒否する SafeLoader"""
+
+    def _construct_safe_int(self, node):
+        raw = str(self.construct_scalar(node)).strip()
+        if ":" in raw:
+            raise ValueError(f"60進数表記の数値は使用できない: {raw!r}")
+        unsigned = raw.lstrip("+-")
+        if unsigned.startswith(("0x", "0X", "0o", "0O", "0b", "0B")) or (
+            len(unsigned) > 1 and unsigned.startswith("0")
+        ):
+            raise ValueError(f"8進数・16進数・2進数・先頭0付きの整数は使用できない: {raw!r}")
+        return self.construct_yaml_int(node)
+
+    def _construct_safe_float(self, node):
+        raw = str(self.construct_scalar(node)).strip()
+        if ":" in raw:
+            raise ValueError(f"60進数表記の数値は使用できない: {raw!r}")
+        return self.construct_yaml_float(node)
 
     def construct_mapping(self, node, deep=False):
         if not isinstance(node, yaml.MappingNode):
@@ -59,6 +76,15 @@ class _UniqueKeySafeLoader(yaml.SafeLoader):
             seen_typed_keys.add(typed_key)
             mapping[key] = self.construct_object(value_node, deep=deep)
         return mapping
+
+
+_UniqueKeySafeLoader.add_implicit_resolver(
+    "tag:yaml.org,2002:float",
+    re.compile(r"^[-+]?[0-9][0-9_]*[eE][-+]?[0-9]+$"),
+    list("-+0123456789"),
+)
+_UniqueKeySafeLoader.add_constructor("tag:yaml.org,2002:int", _UniqueKeySafeLoader._construct_safe_int)
+_UniqueKeySafeLoader.add_constructor("tag:yaml.org,2002:float", _UniqueKeySafeLoader._construct_safe_float)
 
 
 def _parse_rate_date(raw_date: object, field_name: str) -> datetime.date:

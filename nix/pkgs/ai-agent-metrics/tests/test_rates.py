@@ -2,6 +2,7 @@
 
 import datetime
 import os
+from pathlib import Path
 import shutil
 import tempfile
 import unittest
@@ -18,141 +19,23 @@ from ai_agent_metrics.rates import (
     resolve_rate_for_date,
 )
 
-SAMPLE_RATES_YAML = """
-claude-opus-5-5:
-  input: 4.00
-  output: 20.00
-  cache_read: 0.20
-  cache_creation: 5.00
 
-claude-sonnet-5-5:
-  input: 2.00
-  output: 10.00
-  cache_read: 0.10
-  cache_creation: 2.50
-
-claude-haiku-5-5:
-  input: 0.10
-  output: 0.50
-  cache_read: 0.01
-  cache_creation: 0.125
-
-gemini-3.8-flash:
-  - until: 2026-12-31
-    input: 0.75
-    output: 3.75
-    cache_read: 0.075
-  - from: 2027-01-01
-    input: 1.50
-    output: 7.50
-    cache_read: 0.15
-
-gemini-4-argon:
-  - until: 2026-11-30
-    input: 2.00
-    output: 10.00
-    cache_read: 0.10
-  - from: 2026-12-01
-    input: 4.00
-    output: 20.00
-    cache_read: 0.20
-
-gemini-4-hydrogen:
-  input: 1.50
-  output: 7.50
-  cache_read: 0.075
-
-gemini-4-neon:
-  input: 3.00
-  output: 15.00
-  cache_read: 0.15
-
-orchestrator-neon:
-  input: 3.00
-  output: 15.00
-  cache_read: 0.15
-
-gemini-pro-orchestrator-neon:
-  input: 3.00
-  output: 15.00
-  cache_read: 0.15
-
-orchestrator-argon:
-  - until: 2026-11-30
-    input: 2.00
-    output: 10.00
-    cache_read: 0.10
-  - from: 2026-12-01
-    input: 4.00
-    output: 20.00
-    cache_read: 0.20
-
-gemini-pro-orchestrator-g1-pro:
-  - until: 2026-11-30
-    input: 2.00
-    output: 10.00
-    cache_read: 0.10
-  - from: 2026-12-01
-    input: 4.00
-    output: 20.00
-    cache_read: 0.20
-
-gpt-oss-120b:
-  input: 0.15
-  output: 0.60
-  cache_read: 0.03
-
-gpt-6-astra:
-  input: 10.00
-  output: 50.00
-  cache_read: 1.00
-
-gpt-6.2-astra:
-  input: 8.00
-  output: 40.00
-  cache_read: 0.40
-
-gpt-6.1-sol:
-  input: 2.00
-  output: 10.00
-  cache_read: 0.10
-
-gpt-6.2-sol:
-  input: 2.00
-  output: 10.00
-  cache_read: 0.10
-
-gpt-6-luna:
-  input: 0.10
-  output: 0.50
-  cache_read: 0.01
-
-gpt-6.1-terra:
-  input: 1.00
-  output: 5.00
-  cache_read: 0.05
-
-big-pickle:
-  input: 0
-  output: 0
-  cache_read: 0
-  cache_creation: 0
-"""
+def _repo_rates_path() -> str:
+    return os.environ.get("AI_METRICS_REPO_RATES") or str(
+        Path(__file__).resolve().parents[3] / "hosts" / "atelier" / "rates.yaml"
+    )
 
 
 class TestRates(unittest.TestCase):
     def setUp(self):
         self.test_dir = tempfile.mkdtemp()
         self.state_file = os.path.join(self.test_dir, "state.json")
-        self.rates_file = os.path.join(self.test_dir, "rates.yaml")
-        with open(self.rates_file, "w", encoding="utf-8") as f:
-            f.write(SAMPLE_RATES_YAML)
 
     def tearDown(self):
         shutil.rmtree(self.test_dir)
 
     def test_parse_and_load_rates_yaml(self):
-        rates = load_rates(self.rates_file)
+        rates = load_rates(_repo_rates_path())
 
         self.assertIn("claude-opus-5-5", rates)
         self.assertEqual(rates["claude-opus-5-5"]["input"], 4.00)
@@ -160,25 +43,63 @@ class TestRates(unittest.TestCase):
         self.assertEqual(rates["claude-opus-5-5"]["cache_read"], 0.20)
         self.assertEqual(rates["claude-opus-5-5"]["cache_creation"], 5.00)
 
+        self.assertIn("claude-sonnet-5-5", rates)
         self.assertEqual(rates["claude-sonnet-5-5"]["input"], 2.00)
+        self.assertEqual(rates["claude-sonnet-5-5"]["output"], 10.00)
+        self.assertEqual(rates["claude-sonnet-5-5"]["cache_read"], 0.10)
+        self.assertEqual(rates["claude-sonnet-5-5"]["cache_creation"], 2.50)
+
+        self.assertIn("claude-haiku-5-5", rates)
+        self.assertEqual(rates["claude-haiku-5-5"]["input"], 0.10)
+        self.assertEqual(rates["claude-haiku-5-5"]["output"], 0.50)
+        self.assertEqual(rates["claude-haiku-5-5"]["cache_read"], 0.01)
         self.assertEqual(rates["claude-haiku-5-5"]["cache_creation"], 0.125)
 
+        self.assertIn("gemini-3.8-flash", rates)
         flash_intro = resolve_rate_for_date(rates["gemini-3.8-flash"], datetime.date(2026, 12, 31))
         flash_std = resolve_rate_for_date(rates["gemini-3.8-flash"], datetime.date(2027, 1, 1))
         self.assertEqual(flash_intro, {"input": 0.75, "output": 3.75, "cache_read": 0.075})
         self.assertEqual(flash_std, {"input": 1.50, "output": 7.50, "cache_read": 0.15})
 
+        self.assertIn("gemini-4-argon", rates)
         argon_intro = resolve_rate_for_date(rates["gemini-4-argon"], datetime.date(2026, 11, 30))
         argon_std = resolve_rate_for_date(rates["gemini-4-argon"], datetime.date(2026, 12, 1))
         self.assertEqual(argon_intro, {"input": 2.00, "output": 10.00, "cache_read": 0.10})
         self.assertEqual(argon_std, {"input": 4.00, "output": 20.00, "cache_read": 0.20})
 
+        self.assertIn("gemini-4-hydrogen", rates)
         self.assertEqual(rates["gemini-4-hydrogen"]["input"], 1.50)
+        self.assertEqual(rates["gemini-4-hydrogen"]["output"], 7.50)
+        self.assertEqual(rates["gemini-4-hydrogen"]["cache_read"], 0.075)
+
+        self.assertIn("gemini-4-neon", rates)
         self.assertEqual(rates["gemini-4-neon"]["input"], 3.00)
+        self.assertEqual(rates["gemini-4-neon"]["output"], 15.00)
+        self.assertEqual(rates["gemini-4-neon"]["cache_read"], 0.15)
+
+        self.assertIn("orchestrator-neon", rates)
         self.assertEqual(rates["orchestrator-neon"]["input"], 3.00)
+        self.assertEqual(rates["orchestrator-neon"]["output"], 15.00)
+        self.assertEqual(rates["orchestrator-neon"]["cache_read"], 0.15)
+
+        self.assertIn("gemini-pro-orchestrator-neon", rates)
         self.assertEqual(rates["gemini-pro-orchestrator-neon"]["input"], 3.00)
+        self.assertEqual(rates["gemini-pro-orchestrator-neon"]["output"], 15.00)
+        self.assertEqual(rates["gemini-pro-orchestrator-neon"]["cache_read"], 0.15)
+
+        self.assertIn("orchestrator-argon", rates)
         self.assertEqual(
             resolve_rate_for_date(rates["orchestrator-argon"], datetime.date(2026, 11, 30)),
+            {"input": 2.00, "output": 10.00, "cache_read": 0.10},
+        )
+        self.assertEqual(
+            resolve_rate_for_date(rates["orchestrator-argon"], datetime.date(2026, 12, 1)),
+            {"input": 4.00, "output": 20.00, "cache_read": 0.20},
+        )
+
+        self.assertIn("gemini-pro-orchestrator-g1-pro", rates)
+        self.assertEqual(
+            resolve_rate_for_date(rates["gemini-pro-orchestrator-g1-pro"], datetime.date(2026, 11, 30)),
             {"input": 2.00, "output": 10.00, "cache_read": 0.10},
         )
         self.assertEqual(
@@ -186,12 +107,31 @@ class TestRates(unittest.TestCase):
             {"input": 4.00, "output": 20.00, "cache_read": 0.20},
         )
 
+        self.assertIn("gpt-oss-120b", rates)
+        self.assertIn("gpt-6-astra", rates)
         self.assertEqual(rates["gpt-6-astra"]["input"], 10.00)
+        self.assertEqual(rates["gpt-6-astra"]["output"], 50.00)
+        self.assertEqual(rates["gpt-6-astra"]["cache_read"], 1.00)
+        self.assertIn("gpt-6.2-astra", rates)
         self.assertEqual(rates["gpt-6.2-astra"]["input"], 8.00)
+        self.assertEqual(rates["gpt-6.2-astra"]["output"], 40.00)
+        self.assertEqual(rates["gpt-6.2-astra"]["cache_read"], 0.40)
+        self.assertIn("gpt-6.1-sol", rates)
         self.assertEqual(rates["gpt-6.1-sol"]["input"], 2.00)
+        self.assertEqual(rates["gpt-6.1-sol"]["output"], 10.00)
+        self.assertEqual(rates["gpt-6.1-sol"]["cache_read"], 0.10)
+        self.assertIn("gpt-6.2-sol", rates)
         self.assertEqual(rates["gpt-6.2-sol"]["input"], 2.00)
+        self.assertEqual(rates["gpt-6.2-sol"]["output"], 10.00)
+        self.assertEqual(rates["gpt-6.2-sol"]["cache_read"], 0.10)
+        self.assertIn("gpt-6-luna", rates)
         self.assertEqual(rates["gpt-6-luna"]["input"], 0.10)
+        self.assertEqual(rates["gpt-6-luna"]["output"], 0.50)
+        self.assertEqual(rates["gpt-6-luna"]["cache_read"], 0.01)
+        self.assertIn("gpt-6.1-terra", rates)
         self.assertEqual(rates["gpt-6.1-terra"]["input"], 1.00)
+        self.assertEqual(rates["gpt-6.1-terra"]["output"], 5.00)
+        self.assertEqual(rates["gpt-6.1-terra"]["cache_read"], 0.05)
 
         for invalid in (
             "invalid_top_line\n  input: 1.0\n",
@@ -213,7 +153,7 @@ class TestRates(unittest.TestCase):
             load_rates("/nonexistent/rates.yaml")
 
     def test_match_model_rate_key(self):
-        rates = load_rates(self.rates_file)
+        rates = load_rates(_repo_rates_path())
 
         self.assertEqual(match_model_rate_key("gemini-3-8-flash-high", rates), "gemini-3.8-flash")
         self.assertEqual(match_model_rate_key("gemini-3-8-flash-medium", rates), "gemini-3.8-flash")
@@ -325,7 +265,7 @@ ranged-model:
                     parse_rates_yaml(case)
 
     def test_pyyaml_boundary_cases(self):
-        # bool 値・bool キー・datetime・非有限値・トップレベル非辞書・null 日付を拒否すること
+        # bool・datetime・null 日付・非有限値・8進数・60進数・先頭0整数・非数値文字列を拒否すること
         invalid_pyyaml_cases = [
             "m:\n  input: true\n",
             "m:\n  input: false\n",
@@ -338,6 +278,13 @@ ranged-model:
             "m:\n  - from: null\n    until: 2026-12-31\n    input: 1.0\n",
             "m:\n  input: .inf\n",
             "m:\n  input: -.inf\n",
+            "m:\n  input: 010\n",
+            "m:\n  input: 08\n",
+            "m:\n  input: 0x10\n",
+            "m:\n  input: 0o10\n",
+            "m:\n  input: 0b10\n",
+            "m:\n  input: 1:30\n",
+            "m:\n  input: 1:30.5\n",
             "m:\n  input: \"1.5\"\n",
             "- input: 1.0\n",
             "m: []\n",
@@ -347,6 +294,11 @@ ranged-model:
             with self.subTest(case=case):
                 with self.assertRaises(ValueError):
                     parse_rates_yaml(case)
+
+        # 指数表記 (1e-6) と 0 は数値として受け付ける
+        parsed = parse_rates_yaml("m:\n  input: 1e-6\n  output: 0\n")
+        self.assertAlmostEqual(parsed["m"]["input"], 1e-6, places=12)
+        self.assertEqual(parsed["m"]["output"], 0.0)
 
         # コメントのみ / 空文字列は空辞書を返す
         self.assertEqual(parse_rates_yaml("# comment only\n"), {})
@@ -383,7 +335,6 @@ ranged-model:
             mock_def.assert_not_called()
             self.assertEqual(collector_explicit.rates_file, custom_rates_path)
 
-        # $AI_METRICS_RATES_FILE 未設定時: /etc/ai-agent-metrics/rates.yaml -> リポジトリ内フォールバックの順
         with mock.patch.dict(os.environ, {"AUTOPILOT_RATES": "/should/not/be/used"}, clear=False):
             os.environ.pop(RATES_ENV_VAR, None)
             with mock.patch("ai_agent_metrics.rates.os.path.exists", side_effect=lambda p: p == DEFAULT_ETC_RATES_PATH):

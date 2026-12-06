@@ -1,10 +1,10 @@
 """Antigravity コレクタの単体テスト"""
 
 from contextlib import closing
-import datetime
 import glob
 import json
 import os
+from pathlib import Path
 import shutil
 import sqlite3
 import tempfile
@@ -13,28 +13,11 @@ from unittest import mock
 
 from ai_agent_metrics import MetricsCollector
 
-AGY_RATES = {
-    "gemini-3.8-flash": [
-        {"from": None, "until": datetime.date(2026, 12, 31), "rates": {"input": 0.75, "output": 3.75, "cache_read": 0.075}},
-        {"from": datetime.date(2027, 1, 1), "until": None, "rates": {"input": 1.50, "output": 7.50, "cache_read": 0.15}},
-    ],
-    "gemini-4-argon": [
-        {"from": None, "until": datetime.date(2026, 11, 30), "rates": {"input": 2.00, "output": 10.00, "cache_read": 0.10}},
-        {"from": datetime.date(2026, 12, 1), "until": None, "rates": {"input": 4.00, "output": 20.00, "cache_read": 0.20}},
-    ],
-    "gemini-4-hydrogen": {"input": 1.50, "output": 7.50, "cache_read": 0.075},
-    "gemini-4-neon": {"input": 3.00, "output": 15.00, "cache_read": 0.15},
-    "orchestrator-neon": {"input": 3.00, "output": 15.00, "cache_read": 0.15},
-    "gemini-pro-orchestrator-neon": {"input": 3.00, "output": 15.00, "cache_read": 0.15},
-    "orchestrator-argon": [
-        {"from": None, "until": datetime.date(2026, 11, 30), "rates": {"input": 2.00, "output": 10.00, "cache_read": 0.10}},
-        {"from": datetime.date(2026, 12, 1), "until": None, "rates": {"input": 4.00, "output": 20.00, "cache_read": 0.20}},
-    ],
-    "gemini-pro-orchestrator-g1-pro": [
-        {"from": None, "until": datetime.date(2026, 11, 30), "rates": {"input": 2.00, "output": 10.00, "cache_read": 0.10}},
-        {"from": datetime.date(2026, 12, 1), "until": None, "rates": {"input": 4.00, "output": 20.00, "cache_read": 0.20}},
-    ],
-}
+
+def _repo_rates_path() -> str:
+    return os.environ.get("AI_METRICS_REPO_RATES") or str(
+        Path(__file__).resolve().parents[3] / "hosts" / "atelier" / "rates.yaml"
+    )
 
 
 class TestAntigravityCollector(unittest.TestCase):
@@ -77,7 +60,7 @@ class TestAntigravityCollector(unittest.TestCase):
             state_file=self.state_file,
             vm_url="http://localhost:8427",
             dry_run=True,
-            rates=AGY_RATES,
+            rates_file=_repo_rates_path(),
         )
 
         with mock.patch.object(glob, "glob", side_effect=lambda p: [transcript_path] if "antigravity" in p else []):
@@ -127,7 +110,7 @@ class TestAntigravityCollector(unittest.TestCase):
                 state_file=self.state_file,
                 vm_url="http://localhost:8427",
                 dry_run=False,
-                rates=AGY_RATES,
+                rates_file=_repo_rates_path(),
             )
             collector1.collect_antigravity()
             collector1._save_state()
@@ -146,7 +129,7 @@ class TestAntigravityCollector(unittest.TestCase):
                 state_file=self.state_file,
                 vm_url="http://localhost:8427",
                 dry_run=False,
-                rates=AGY_RATES,
+                rates_file=_repo_rates_path(),
             )
             collector2.collect_antigravity()
 
@@ -180,7 +163,7 @@ class TestAntigravityCollector(unittest.TestCase):
             state_file=self.state_file,
             vm_url="http://localhost:8427",
             dry_run=True,
-            rates=AGY_RATES,
+            rates_file=_repo_rates_path(),
         )
         collector.state["portal_cids"]["conv-portal-1"] = True
 
@@ -217,7 +200,7 @@ class TestAntigravityCollector(unittest.TestCase):
             state_file=self.state_file,
             vm_url="http://localhost:8427",
             dry_run=True,
-            rates=AGY_RATES,
+            rates_file=_repo_rates_path(),
         )
         collector.state["cid_to_meta"]["conv-repo-test"] = {
             "repo": "nuage-cluster",
@@ -258,7 +241,7 @@ class TestAntigravityCollector(unittest.TestCase):
             state_file=self.state_file,
             vm_url="http://localhost:8427",
             dry_run=True,
-            rates=AGY_RATES,
+            rates_file=_repo_rates_path(),
         )
         collector.state["cid_to_meta"]["conv-portal-chat"] = {
             "repo": "nuage-cluster",
@@ -306,7 +289,7 @@ class TestAntigravityCollector(unittest.TestCase):
             state_file=self.state_file,
             vm_url="http://localhost:8427",
             dry_run=True,
-            rates=AGY_RATES,
+            rates_file=_repo_rates_path(),
         )
         collector.state["cid_to_meta"]["conv-fallback-test"] = {
             "repo": "nuage-cluster",
@@ -369,7 +352,7 @@ class TestAntigravityCollector(unittest.TestCase):
             side_effect=lambda p: [portal_path, gate_nometa_path, late_portal_path] if "antigravity" in p else [],
         ):
             c1 = MetricsCollector(
-                state_file=self.state_file, vm_url="http://localhost:8427", dry_run=False, rates=AGY_RATES
+                state_file=self.state_file, vm_url="http://localhost:8427", dry_run=False, rates_file=_repo_rates_path()
             )
             c1.collect_antigravity()
             c1._save_state()
@@ -387,7 +370,7 @@ class TestAntigravityCollector(unittest.TestCase):
                 }) + "\n")
 
             c2 = MetricsCollector(
-                state_file=self.state_file, vm_url="http://localhost:8427", dry_run=False, rates=AGY_RATES
+                state_file=self.state_file, vm_url="http://localhost:8427", dry_run=False, rates_file=_repo_rates_path()
             )
             c2.state["cid_to_meta"]["conv-agy-static-gate"] = {
                 "repo": "nuage-cluster",
@@ -414,14 +397,14 @@ class TestAntigravityCollector(unittest.TestCase):
             self.assertTrue(c2.state["agy_offsets"][late_portal_path]["session_counted"])
 
             c3 = MetricsCollector(
-                state_file=self.state_file, vm_url="http://localhost:8427", dry_run=False, rates=AGY_RATES
+                state_file=self.state_file, vm_url="http://localhost:8427", dry_run=False, rates_file=_repo_rates_path()
             )
             c3.collect_antigravity()
             self.assertEqual(c3.state["counters"]["sessions"], expected_sessions)
 
             batch_state = os.path.join(self.test_dir, "batch-agy-meta.json")
             c_batch = MetricsCollector(
-                state_file=batch_state, vm_url="http://localhost:8427", dry_run=True, rates=AGY_RATES
+                state_file=batch_state, vm_url="http://localhost:8427", dry_run=True, rates_file=_repo_rates_path()
             )
             c_batch.state["cid_to_meta"]["conv-agy-static-gate"] = {
                 "repo": "nuage-cluster",
@@ -477,7 +460,7 @@ class TestAntigravityCollector(unittest.TestCase):
             mock.patch("os.path.expanduser", side_effect=lambda p: db_path if "conversation_summaries.db" in p else orig_expanduser(p)),
         ):
             c1 = MetricsCollector(
-                state_file=self.state_file, vm_url="http://localhost:8427", dry_run=False, rates=AGY_RATES
+                state_file=self.state_file, vm_url="http://localhost:8427", dry_run=False, rates_file=_repo_rates_path()
             )
             c1.collect_antigravity()
             c1._save_state()
@@ -505,7 +488,7 @@ class TestAntigravityCollector(unittest.TestCase):
                 conn.commit()
 
             c2 = MetricsCollector(
-                state_file=self.state_file, vm_url="http://localhost:8427", dry_run=False, rates=AGY_RATES
+                state_file=self.state_file, vm_url="http://localhost:8427", dry_run=False, rates_file=_repo_rates_path()
             )
             c2.collect_antigravity()
             c2._save_state()
@@ -534,7 +517,7 @@ class TestAntigravityCollector(unittest.TestCase):
                 }) + "\n")
 
             c3 = MetricsCollector(
-                state_file=self.state_file, vm_url="http://localhost:8427", dry_run=False, rates=AGY_RATES
+                state_file=self.state_file, vm_url="http://localhost:8427", dry_run=False, rates_file=_repo_rates_path()
             )
             c3.collect_antigravity()
             c3._save_state()
@@ -546,7 +529,7 @@ class TestAntigravityCollector(unittest.TestCase):
 
             batch_state = os.path.join(self.test_dir, "batch-db-recover.json")
             c_batch = MetricsCollector(
-                state_file=batch_state, vm_url="http://localhost:8427", dry_run=True, rates=AGY_RATES
+                state_file=batch_state, vm_url="http://localhost:8427", dry_run=True, rates_file=_repo_rates_path()
             )
             c_batch.collect_antigravity()
             self.assertEqual(c3.state["counters"]["sessions"], c_batch.state["counters"]["sessions"])
@@ -678,7 +661,7 @@ class TestAntigravityCollector(unittest.TestCase):
             state_file=self.state_file,
             vm_url="http://localhost:8427",
             dry_run=False,
-            rates=AGY_RATES,
+            rates_file=_repo_rates_path(),
         )
         with mock.patch.object(glob, "glob", side_effect=lambda p: [t1_path, t2_path, t3_path, t4_path] if "antigravity" in p else []):
             with mock.patch.object(collector, "warn", wraps=collector.warn) as mock_warn:
@@ -724,7 +707,7 @@ class TestAntigravityCollector(unittest.TestCase):
             state_file=self.state_file,
             vm_url="http://localhost:8427",
             dry_run=True,
-            rates=AGY_RATES,
+            rates_file=_repo_rates_path(),
         )
         with mock.patch.object(glob, "glob", side_effect=lambda p: [t2_path] if "antigravity" in p else []):
             collector2.collect_antigravity()
@@ -780,7 +763,7 @@ class TestAntigravityCollector(unittest.TestCase):
             state_file=self.state_file,
             vm_url="http://localhost:8427",
             dry_run=True,
-            rates=AGY_RATES,
+            rates_file=_repo_rates_path(),
         )
         with mock.patch.object(glob, "glob", side_effect=lambda p: [t_path] if "antigravity" in p else []):
             collector.collect_antigravity()

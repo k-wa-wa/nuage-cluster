@@ -3,6 +3,7 @@
 import glob
 import json
 import os
+from pathlib import Path
 import shutil
 import tempfile
 import unittest
@@ -10,14 +11,11 @@ from unittest import mock
 
 from ai_agent_metrics import MetricsCollector
 
-CODEX_RATES = {
-    "gpt-6-astra": {"input": 10.0, "output": 50.0, "cache_read": 1.0},
-    "gpt-6.2-astra": {"input": 8.0, "output": 40.0, "cache_read": 0.4},
-    "gpt-6.1-sol": {"input": 2.0, "output": 10.0, "cache_read": 0.1},
-    "gpt-6.2-sol": {"input": 2.0, "output": 10.0, "cache_read": 0.1},
-    "gpt-6-luna": {"input": 0.1, "output": 0.5, "cache_read": 0.01},
-    "gpt-6.1-terra": {"input": 1.0, "output": 5.0, "cache_read": 0.05},
-}
+
+def _repo_rates_path() -> str:
+    return os.environ.get("AI_METRICS_REPO_RATES") or str(
+        Path(__file__).resolve().parents[3] / "hosts" / "atelier" / "rates.yaml"
+    )
 
 
 class TestCodexCollector(unittest.TestCase):
@@ -128,7 +126,7 @@ class TestCodexCollector(unittest.TestCase):
                 state_file=self.state_file,
                 vm_url="http://localhost:8427",
                 dry_run=False,
-                rates=CODEX_RATES,
+                rates_file=_repo_rates_path(),
             )
             collector.collect_codex()
             collector._save_state()
@@ -188,7 +186,7 @@ class TestCodexCollector(unittest.TestCase):
                 state_file=self.state_file,
                 vm_url="http://localhost:8427",
                 dry_run=False,
-                rates=CODEX_RATES,
+                rates_file=_repo_rates_path(),
             )
             collector2.collect_codex()
             collector2._save_state()
@@ -207,7 +205,7 @@ class TestCodexCollector(unittest.TestCase):
                 state_file=self.state_file,
                 vm_url="http://localhost:8427",
                 dry_run=True,
-                rates=CODEX_RATES,
+                rates_file=_repo_rates_path(),
             )
             collector3.collect_codex()
 
@@ -332,7 +330,7 @@ class TestCodexCollector(unittest.TestCase):
             state_file=self.state_file,
             vm_url="http://localhost:8427",
             dry_run=True,
-            rates=CODEX_RATES,
+            rates_file=_repo_rates_path(),
         )
         with mock.patch.object(glob, "glob", side_effect=lambda p: [portal_jsonl, smoke_jsonl, runlog_jsonl] if "codex" in p else []):
             collector.collect_codex()
@@ -370,7 +368,7 @@ class TestCodexCollector(unittest.TestCase):
             state_file=self.state_file,
             vm_url="http://localhost:8427",
             dry_run=True,
-            rates=CODEX_RATES,
+            rates_file=_repo_rates_path(),
         )
         with mock.patch.object(glob, "glob", side_effect=lambda p: [err_jsonl] if "codex" in p else []):
             collector_err.collect_codex()
@@ -408,7 +406,7 @@ class TestCodexCollector(unittest.TestCase):
                 }) + "\n")
 
             c1 = MetricsCollector(
-                state_file=self.state_file, vm_url="http://localhost:8427", dry_run=False, rates=CODEX_RATES
+                state_file=self.state_file, vm_url="http://localhost:8427", dry_run=False, rates_file=_repo_rates_path()
             )
             c1.collect_codex()
             c1._save_state()
@@ -436,7 +434,7 @@ class TestCodexCollector(unittest.TestCase):
                 }) + "\n")
 
             c2 = MetricsCollector(
-                state_file=self.state_file, vm_url="http://localhost:8427", dry_run=False, rates=CODEX_RATES
+                state_file=self.state_file, vm_url="http://localhost:8427", dry_run=False, rates_file=_repo_rates_path()
             )
             c2.collect_codex()
             c2._save_state()
@@ -455,7 +453,7 @@ class TestCodexCollector(unittest.TestCase):
                 }) + "\n")
 
             c3 = MetricsCollector(
-                state_file=self.state_file, vm_url="http://localhost:8427", dry_run=False, rates=CODEX_RATES
+                state_file=self.state_file, vm_url="http://localhost:8427", dry_run=False, rates_file=_repo_rates_path()
             )
             c3.collect_codex()
             c3._save_state()
@@ -483,7 +481,7 @@ class TestCodexCollector(unittest.TestCase):
                     }) + "\n")
 
             c4 = MetricsCollector(
-                state_file=self.state_file, vm_url="http://localhost:8427", dry_run=False, rates=CODEX_RATES
+                state_file=self.state_file, vm_url="http://localhost:8427", dry_run=False, rates_file=_repo_rates_path()
             )
             c4.collect_codex()
 
@@ -495,7 +493,7 @@ class TestCodexCollector(unittest.TestCase):
 
             batch_state = os.path.join(self.test_dir, "batch-state.json")
             c_batch = MetricsCollector(
-                state_file=batch_state, vm_url="http://localhost:8427", dry_run=True, rates=CODEX_RATES
+                state_file=batch_state, vm_url="http://localhost:8427", dry_run=True, rates_file=_repo_rates_path()
             )
             c_batch.collect_codex()
             self.assertEqual(c_batch.state["counters"]["sessions"], expected_sessions)
@@ -570,7 +568,7 @@ class TestCodexCollector(unittest.TestCase):
             state_file=self.state_file,
             vm_url="http://localhost:8427",
             dry_run=True,
-            rates=CODEX_RATES,
+            rates_file=_repo_rates_path(),
         )
         with mock.patch.object(glob, "glob", side_effect=lambda p: [jsonl_path] if "codex" in p else []):
             with mock.patch.object(collector, "warn", wraps=collector.warn) as mock_warn:

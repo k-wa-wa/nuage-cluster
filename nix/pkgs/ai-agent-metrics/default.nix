@@ -23,6 +23,8 @@ python3Packages.buildPythonApplication {
     tzdata
   ];
 
+  env.AI_METRICS_REPO_RATES = "${../../hosts/atelier/rates.yaml}";
+
   preCheck = ''
     export TZDIR="${tzdata}/share/zoneinfo"
   '';
@@ -30,18 +32,13 @@ python3Packages.buildPythonApplication {
   checkPhase = ''
     runHook preCheck
     python3 -m unittest discover -s tests -v
+    $out/bin/ai-agent-metrics-collector --help >/dev/null
     runHook postCheck
   '';
 
   pythonImportsCheck = [
     "ai_agent_metrics"
   ];
-
-  installCheckPhase = ''
-    runHook preInstallCheck
-    $out/bin/ai-agent-metrics-collector --help >/dev/null
-    runHook postInstallCheck
-  '';
 
   meta = {
     description = "AI Agent usage metrics collector for VictoriaMetrics";

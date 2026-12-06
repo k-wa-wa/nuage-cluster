@@ -15,20 +15,10 @@ from unittest import mock
 
 from ai_agent_metrics import CURRENT_STATE_VERSION, MetricsCollector, rates as rates_mod
 
-CROSS_RATES = {
-    "claude-opus-5-5": {"input": 4.0, "output": 20.0, "cache_read": 0.2, "cache_creation": 5.0},
-    "gemini-3.8-flash": [
-        {"from": None, "until": datetime.date(2026, 12, 31), "rates": {"input": 0.75, "output": 3.75, "cache_read": 0.075}},
-        {"from": datetime.date(2027, 1, 1), "until": None, "rates": {"input": 1.50, "output": 7.50, "cache_read": 0.15}},
-    ],
-    "gemini-4-hydrogen": {"input": 1.50, "output": 7.50, "cache_read": 0.075},
-    "orchestrator-argon": [
-        {"from": None, "until": datetime.date(2026, 11, 30), "rates": {"input": 2.00, "output": 10.00, "cache_read": 0.10}},
-        {"from": datetime.date(2026, 12, 1), "until": None, "rates": {"input": 4.00, "output": 20.00, "cache_read": 0.20}},
-    ],
-    "gpt-6-astra": {"input": 10.0, "output": 50.0, "cache_read": 1.0},
-    "gpt-6-luna": {"input": 0.1, "output": 0.5, "cache_read": 0.01},
-}
+def _repo_rates_path() -> str:
+    return os.environ.get("AI_METRICS_REPO_RATES") or str(
+        Path(__file__).resolve().parents[3] / "hosts" / "atelier" / "rates.yaml"
+    )
 
 
 class TestCrossAgent(unittest.TestCase):
@@ -137,7 +127,7 @@ class TestCrossAgent(unittest.TestCase):
                 state_file=self.state_file,
                 vm_url="http://localhost:8427",
                 dry_run=False,
-                rates=CROSS_RATES,
+                rates_file=_repo_rates_path(),
             )
             collector.collect_claude()
             collector.collect_antigravity()
@@ -190,7 +180,7 @@ class TestCrossAgent(unittest.TestCase):
                 state_file=self.state_file,
                 vm_url="http://localhost:8427",
                 dry_run=True,
-                rates=CROSS_RATES,
+                rates_file=_repo_rates_path(),
             )
             collector2.collect_claude()
 
@@ -246,7 +236,7 @@ class TestCrossAgent(unittest.TestCase):
                 state_file=self.state_file,
                 vm_url="http://localhost:8427",
                 dry_run=False,
-                rates=CROSS_RATES,
+                rates_file=_repo_rates_path(),
             )
             collector1.collect_claude()
             collector1._save_state()
@@ -333,7 +323,7 @@ class TestCrossAgent(unittest.TestCase):
             state_file=self.state_file,
             vm_url="http://localhost:8427",
             dry_run=True,
-            rates=CROSS_RATES,
+            rates_file=_repo_rates_path(),
         )
         collector2.state["cid_to_meta"]["conv-old-agy"] = {
             "repo": "nuage-cluster",
@@ -519,7 +509,7 @@ class TestCrossAgent(unittest.TestCase):
             state_file=self.state_file,
             vm_url="http://localhost:8427",
             dry_run=True,
-            rates=CROSS_RATES,
+            rates_file=_repo_rates_path(),
         )
         for idx in range(2):
             collector.state["cid_to_meta"][f"conv-agy-gate-{idx}"] = {
@@ -703,7 +693,7 @@ class TestCrossAgent(unittest.TestCase):
             state_file=self.state_file,
             vm_url="http://localhost:8427",
             dry_run=True,
-            rates=CROSS_RATES,
+            rates_file=_repo_rates_path(),
         )
         collector.state["portal_cids"]["conv-portal-gate-a"] = True
         for cid in ("conv-portal-gate-a", "conv-portal-gate-b"):
@@ -802,7 +792,7 @@ class TestCrossAgent(unittest.TestCase):
 
         with mock.patch.object(glob, "glob", side_effect=mock_glob):
             c1 = MetricsCollector(
-                state_file=self.state_file, vm_url="http://localhost:8427", dry_run=False, rates=CROSS_RATES
+                state_file=self.state_file, vm_url="http://localhost:8427", dry_run=False, rates_file=_repo_rates_path()
             )
             c1.state["cid_to_meta"]["conv-agy-defer"] = {
                 "repo": "nuage-cluster",
@@ -821,7 +811,7 @@ class TestCrossAgent(unittest.TestCase):
                 f.write(json.dumps({"type": "queue-operation", "operation": "enqueue", "content": gate_prompt}) + "\n")
 
             c2_q = MetricsCollector(
-                state_file=self.state_file, vm_url="http://localhost:8427", dry_run=False, rates=CROSS_RATES
+                state_file=self.state_file, vm_url="http://localhost:8427", dry_run=False, rates_file=_repo_rates_path()
             )
             c2_q.collect_claude()
             c2_q.collect_antigravity()
@@ -911,7 +901,7 @@ class TestCrossAgent(unittest.TestCase):
                 }) + "\n")
 
             c3 = MetricsCollector(
-                state_file=self.state_file, vm_url="http://localhost:8427", dry_run=False, rates=CROSS_RATES
+                state_file=self.state_file, vm_url="http://localhost:8427", dry_run=False, rates_file=_repo_rates_path()
             )
             c3.collect_claude()
             c3.collect_antigravity()
@@ -928,7 +918,7 @@ class TestCrossAgent(unittest.TestCase):
 
             batch_state = os.path.join(self.test_dir, "batch-defer.json")
             c_batch = MetricsCollector(
-                state_file=batch_state, vm_url="http://localhost:8427", dry_run=True, rates=CROSS_RATES
+                state_file=batch_state, vm_url="http://localhost:8427", dry_run=True, rates_file=_repo_rates_path()
             )
             c_batch.state["cid_to_meta"]["conv-agy-defer"] = {
                 "repo": "nuage-cluster",
@@ -1115,7 +1105,7 @@ class TestCrossAgent(unittest.TestCase):
 
         with mock.patch.object(glob, "glob", side_effect=mock_glob):
             c0 = MetricsCollector(
-                state_file=self.state_file, vm_url="http://localhost:8427", dry_run=False, rates=CROSS_RATES
+                state_file=self.state_file, vm_url="http://localhost:8427", dry_run=False, rates_file=_repo_rates_path()
             )
             c0.collect_claude()
             c0.collect_codex()
@@ -1184,7 +1174,7 @@ class TestCrossAgent(unittest.TestCase):
                 f.write('{"step_index": 2, "source": "MODEL", "type": "PLANNER_RESPONSE"')
 
             c1 = MetricsCollector(
-                state_file=self.state_file, vm_url="http://localhost:8427", dry_run=False, rates=CROSS_RATES
+                state_file=self.state_file, vm_url="http://localhost:8427", dry_run=False, rates_file=_repo_rates_path()
             )
             c1.collect_claude()
             c1.collect_codex()
@@ -1212,7 +1202,7 @@ class TestCrossAgent(unittest.TestCase):
                 f.write(', "input_tokens": 700, "output_tokens": 70, "content": "検証完了"}\n')
 
             c2 = MetricsCollector(
-                state_file=self.state_file, vm_url="http://localhost:8427", dry_run=False, rates=CROSS_RATES
+                state_file=self.state_file, vm_url="http://localhost:8427", dry_run=False, rates_file=_repo_rates_path()
             )
             c2.collect_claude()
             c2.collect_codex()
@@ -1220,7 +1210,7 @@ class TestCrossAgent(unittest.TestCase):
             c2._save_state()
 
             c3 = MetricsCollector(
-                state_file=self.state_file, vm_url="http://localhost:8427", dry_run=False, rates=CROSS_RATES
+                state_file=self.state_file, vm_url="http://localhost:8427", dry_run=False, rates_file=_repo_rates_path()
             )
             c3.collect_claude()
             c3.collect_codex()
@@ -1274,7 +1264,7 @@ class TestCrossAgent(unittest.TestCase):
             include_prev_in_glob = False
             batch_state = os.path.join(self.test_dir, "batch-gate-state.json")
             c_batch = MetricsCollector(
-                state_file=batch_state, vm_url="http://localhost:8427", dry_run=True, rates=CROSS_RATES
+                state_file=batch_state, vm_url="http://localhost:8427", dry_run=True, rates_file=_repo_rates_path()
             )
             c_batch.state["cid_to_meta"]["conv-agy-gate-inc"] = {
                 "repo": "nuage-cluster",
@@ -1439,7 +1429,7 @@ class TestCrossAgent(unittest.TestCase):
                 state_file=os.path.join(self.test_dir, "state-repo.json"),
                 vm_url="http://localhost:8427",
                 dry_run=True,
-                rates=CROSS_RATES,
+                rates_file=_repo_rates_path(),
             )
             with mock.patch.object(glob, "glob", side_effect=lambda p: [agy_path] if "antigravity" in p else []):
                 with mock.patch.object(rates_mod, "_local_today", return_value=datetime.date(2026, 12, 2)):
