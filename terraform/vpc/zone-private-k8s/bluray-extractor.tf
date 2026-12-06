@@ -3,6 +3,11 @@ data "sops_file" "bluray_extractor_host_keys" {
   source_file = "${path.module}/../../pve/hosts-secrets/host-keys.yaml"
 }
 
+# ホストごとの PQ Age 秘密鍵 (scripts/gen-host-age-keys.sh が書く)
+data "sops_file" "bluray_extractor_sops_age_keys" {
+  source_file = "${path.module}/../../pve/hosts-secrets/sops-age-keys.yaml"
+}
+
 
 resource "proxmox_virtual_environment_file" "bluray_extractor_cloud_config" {
   content_type = "snippets"
@@ -20,6 +25,11 @@ write_files:
     owner: root:root
     content: |
       ${indent(6, trimspace(data.sops_file.bluray_extractor_host_keys.data["bluray-extractor"]))}
+  - path: /var/lib/nix-provisioning/sops-age-key.txt
+    permissions: '0600'
+    owner: root:root
+    content: |
+      ${indent(6, trimspace(data.sops_file.bluray_extractor_sops_age_keys.data["bluray-extractor"]))}
 EOF
   }
 }

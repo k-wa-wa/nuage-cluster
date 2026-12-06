@@ -19,5 +19,8 @@ jobs:
       - name: Run gen-host-keys.sh regression tests
         run: bash scripts/test-gen-host-keys.sh
 
+      - name: Run gen-host-age-keys.sh regression tests
+        run: bash scripts/test-gen-host-age-keys.sh
+
       - name: Run gen-spire-upstream-ca.sh regression tests
         run: bash scripts/test-gen-spire-upstream-ca.sh
