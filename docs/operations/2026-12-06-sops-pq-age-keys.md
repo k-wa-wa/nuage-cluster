@@ -1,12 +1,12 @@
-# sops-nix 利用 12 ホストへの PQ Age 秘密鍵生成・配布手順 (PR 2-B-1 後)
+# sops-nix 利用 12 ホストへの PQ Age 秘密鍵生成・配布手順 (PR 2-B-1)
 
 PQC（耐量子暗号）移行計画（`k-wa-wa/nuage-cluster#174`）のステップ 2-B における、全 12 台の `sops-nix` 利用ホストへ PQ Age 秘密鍵（`sops-age-key.txt`）を生成・配布・検証するための運用手順書である。
 
 ## 位置づけと前提
 
-- 本手順は PR 2-B-1 のマージ後に実施する実作業である。
-- **PR 2-B-1 マージ後の注意事項**: PR 2-B-1 を `master` にマージしてから手順 1 で `terraform/pve/hosts-secrets/sops-age-keys.yaml` を生成・マージするまでの間は、`data "sops_file"` が未作成の `sops-age-keys.yaml` を参照するため、`terraform/pve/hosts-secrets`・`terraform/vpc/zone-dev`・`terraform/vpc/zone-private-k8s` の 3 スタックで `terragrunt plan` / `apply` が失敗する（特に `zone-private-k8s` は影響範囲が広い）。PR 2-B-1 のマージ後、間を空けずにすぐ手順 1 を実施すること。
-- `sops-install-secrets` は `sops.age.keyFile` 指定先が存在しないとエラーで失敗するため、PR 2-B-1 には NixOS 側の `sops.age.keyFile` 設定を含めていない。全 12 ホストへの `sops-age-key.txt` 配置と検証を完了した後に、別 PR（2-B-2）で NixOS 側の切り替えを行う。
+- 本手順は PR 2-B-1（`k-wa-wa/nuage-cluster#191`）の作業ブランチ **`feat/sops-pq-host-keys` 上でマージ前に実施**し、実機配布と検証が完了して問題が無いことを確認したうえで PR をマージする。
+- **マージ前にこのブランチで実施する理由**: `sops-age-keys.yaml` が無い状態で PR 2-B-1 を `master` へマージすると、`data "sops_file"` の参照先不在により `terraform/pve/hosts-secrets`・`terraform/vpc/zone-dev`・`terraform/vpc/zone-private-k8s` の 3 スタックが一時的に `plan` / `apply` 不可になる。同一ブランチ上で鍵生成・実機反映まで完了させてからマージすることで、`master` を常に `plan` / `apply` 可能な状態に保てる。
+- `sops-install-secrets` は `sops.age.keyFile` 指定先が存在しないとエラーで失敗するため、PR 2-B-1 には NixOS 側の `sops.age.keyFile` 設定を含めていない（そのため手順 4 で `bluray-extractor` を再作成し `master` から `nixos-bootstrap` しても現行の `ssh_host_ed25519_key` で問題なく起動し、同時に `sops-age-key.txt` の注入も検証できる）。全 12 ホストへの配置確認と PR #191 のマージ後に、別 PR（2-B-2）で NixOS 側の有効化を行う。
 - 対象ホスト（12 台）:
   - LXC（10 台）: `lb-1`, `lb-2`, `lb-3`, `pg-cluster-1`, `pg-cluster-2`, `pg-cluster-3`, `swfs-cluster-1`, `swfs-cluster-2`, `swfs-cluster-3`, `mainframe`
   - VM（2 台）: `atelier`, `bluray-extractor`
@@ -20,14 +20,13 @@ export PATH=$HOME/.nix-profile/bin:$PATH
 
 ---
 
-## 1. PQ Age 鍵の生成と `sops-age-keys.yaml` の登録
+## 1. ブランチ取得・PQ Age 鍵生成・`sops-age-keys.yaml` の追加
 
-PR 2-B-1 を取り込んだ最新の `master` から作業ブランチを切り、全 12 ホストの PQ Age 鍵（ML-KEM-768 + X25519 ハイブリッド）を生成する。
+PR #191 のブランチ（`feat/sops-pq-host-keys`）をチェックアウトし、全 12 ホストの PQ Age 鍵（ML-KEM-768 + X25519 ハイブリッド）を生成する。
 
 ```bash
-git checkout master
-git pull origin master
-git checkout -b chore/generate-sops-pq-host-keys
+git fetch origin
+git checkout -B feat/sops-pq-host-keys origin/feat/sops-pq-host-keys
 
 bash scripts/gen-host-age-keys.sh --all
 ```
@@ -37,21 +36,13 @@ bash scripts/gen-host-age-keys.sh --all
 1. `terraform/pve/hosts-secrets/sops-age-keys.yaml` が作成されていること。
 2. 標準出力に表示された **公開鍵一覧（`age1pq1...`）** と **`.sops.yaml` 更新用公開鍵スニペット** を、次のステップ 2-C 用に安全なメモへ控えること（秘密鍵 `AGE-SECRET-KEY-PQ-1...` は出力されない）。
 
-SOPS 暗号化チェックを通したうえで、変更をコミット・プッシュし PR を作成・マージする。
+SOPS 暗号化チェックを通したうえで、変更をコミットして `feat/sops-pq-host-keys` へプッシュする（PR #191 に追加され、CI の `sops-check` 等が走る）。
 
 ```bash
 bash scripts/check-sops.sh
 git add terraform/pve/hosts-secrets/sops-age-keys.yaml
 git commit -m "chore(sops): 全 12 ホストの PQ Age 秘密鍵を生成"
-git push -u origin chore/generate-sops-pq-host-keys
-gh pr create --reviewer k-wa-wa --title "chore(sops): 全 12 ホストの PQ Age 秘密鍵を追加" --body "関連: k-wa-wa/nuage-cluster#174"
-```
-
-PR マージ後、`master` を最新に戻してから以降の Terraform 手順へ進む。
-
-```bash
-git checkout master
-git pull origin master
+git push origin feat/sops-pq-host-keys
 ```
 
 ---
@@ -192,7 +183,7 @@ ssh bluray-extractor 'sudo ls -la /run/secrets/pechka_minio_* && systemctl is-ac
 
 ---
 
-## 5. 全 12 ホスト一括検証と PR 2-B-2 移行条件
+## 5. 全 12 ホスト一括検証・PR マージ・PR 2-B-2 移行条件
 
 全 12 ホストの実機ファイルと SOPS 原本（`terraform/pve/hosts-secrets/sops-age-keys.yaml`）の内容を SHA-256 ハッシュで突合し、対象外 3 ホストに影響が無いことを一括検証する。
 
@@ -219,7 +210,10 @@ sha256_stdin() {
 for h in "${TARGETS[@]}"; do
   expected_sha=$(sops -d --extract "[\"$h\"]" terraform/pve/hosts-secrets/sops-age-keys.yaml | sha256_stdin)
   expected_pub=$(sops -d --extract "[\"$h\"]" terraform/pve/hosts-secrets/sops-age-keys.yaml | age-keygen -y)
-  remote_info=$(ssh -n "$h" 'sudo stat -c "%a %U:%G" /var/lib/nix-provisioning/sops-age-key.txt && sudo cat /var/lib/nix-provisioning/sops-age-key.txt | wc -l && sudo sha256sum /var/lib/nix-provisioning/sops-age-key.txt | awk "{print \$1}"' | tr '\n' ' ')
+  if ! remote_info=$(ssh -n "$h" 'sudo stat -c "%a %U:%G" /var/lib/nix-provisioning/sops-age-key.txt && sudo cat /var/lib/nix-provisioning/sops-age-key.txt | wc -l && sudo sha256sum /var/lib/nix-provisioning/sops-age-key.txt | awk "{print \$1}"' | tr '\n' ' '); then
+    echo "NG: $h (SSH 失敗または /var/lib/nix-provisioning/sops-age-key.txt 不在)"
+    exit 1
+  fi
   read -r mode owner lines actual_sha <<< "$remote_info"
   if [ "$mode" != "600" ] || [ "$owner" != "root:root" ] || [ "$lines" != "3" ] || [ "$actual_sha" != "$expected_sha" ]; then
     echo "NG: $h (mode=$mode owner=$owner lines=$lines sha_match=$([ "$actual_sha" = "$expected_sha" ] && echo yes || echo no))"
@@ -242,12 +236,13 @@ done
 EOF
 ```
 
-### PR 2-B-2 への移行条件
+### PR #191 のマージと PR 2-B-2 への移行条件
 
-以下のすべてが満たされた時点で、NixOS 側へ `sops.age.keyFile = "/var/lib/nix-provisioning/sops-age-key.txt";` を追加する PR 2-B-2 へ進む。
+以下のすべてが満たされたことを確認し、`k-wa-wa/nuage-cluster#191` の CI（`sops-check`・`test-scripts` 等）が通っている状態で PR をマージする。マージ後、`master` を最新化してから NixOS 側へ `sops.age.keyFile = "/var/lib/nix-provisioning/sops-age-key.txt";` を追加する PR 2-B-2 へ進む。
 
 - [ ] 全 12 ホストで `/var/lib/nix-provisioning/sops-age-key.txt` が `600 root:root`・3 行で存在し、`sops-age-keys.yaml` 内の原本と SHA-256 が一致している。
 - [ ] `egress-gateway`・`chaos-monitor`・`lm-server` に `sops-age-key.txt` が存在せず、既存構成に差分が無い。
 - [ ] `bluray-extractor` の VM 再作成と `nixos-bootstrap` が完了し、`/run/secrets/pechka_minio_*` および `pechka-extract.timer` が正常稼働している。
 - [ ] `atelier` の VM 本体が再作成されず state・ワークスペースが維持されたまま、`sops-age-key.txt` が配置されている。
 - [ ] 全 12 ホストの PQ 公開鍵（`age1pq1...`）が控えられている。
+- [ ] `k-wa-wa/nuage-cluster#191` の CI が通り、マージ済みである。
