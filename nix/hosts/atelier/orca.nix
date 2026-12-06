@@ -56,6 +56,11 @@ in
     ];
   };
 
+  # Orca が Antigravity の認証確認・使用量取得で gdbus コマンドを呼ぶため PATH に置く。
+  environment.systemPackages = with pkgs; [
+    glib
+  ];
+
   # ログアウト中も user ユニット (orca serve と、そこから起動したエージェント) を動かし続ける。
   users.users.${user}.linger = true;
 
