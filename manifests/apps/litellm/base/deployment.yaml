@@ -14,6 +14,9 @@ spec:
       labels:
         app: litellm
     spec:
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
       topologySpreadConstraints:
         - maxSkew: 1
           topologyKey: kubernetes.io/hostname
@@ -25,59 +28,121 @@ spec:
             - pod-template-hash
           nodeTaintsPolicy: Honor
       containers:
-      - name: litellm
-        image: ghcr.io/berriai/litellm:main-latest
-        imagePullPolicy: Always
-        args:
-        - "--config"
-        - "/app/config.yaml"
-        - "--port"
-        - "4000"
-        ports:
-        - containerPort: 4000
-          name: http
-          protocol: TCP
-        env:
-        - name: STORE_MODEL_IN_DB
-          value: "False"
-        - name: LITELLM_LOG
-          value: "INFO"
-        - name: LITELLM_DANGEROUSLY_PERMIT_WEAK_OR_UNSET_MASTER_KEY
-          value: "true"
-        - name: SAKURA_API_KEY
-          valueFrom:
-            secretKeyRef:
-              name: litellm-secret
-              key: SAKURA_API_KEY
-        - name: GEMINI_API_KEY
-          valueFrom:
-            secretKeyRef:
-              name: litellm-secret
-              key: GEMINI_API_KEY
-        volumeMounts:
-        - name: config-volume
-          mountPath: /app/config.yaml
-          subPath: config.yaml
-        livenessProbe:
-          httpGet:
-            path: /health/liveliness
-            port: 4000
-          initialDelaySeconds: 15
-          periodSeconds: 10
-        readinessProbe:
-          httpGet:
-            path: /health/readiness
-            port: 4000
-          initialDelaySeconds: 10
-          periodSeconds: 5
-        resources:
-          requests:
-            cpu: 100m
-            memory: 256Mi
-          limits:
-            cpu: 1000m
-            memory: 1024Mi
+        - name: litellm
+          # main-latest が dev ビルド (v1.114.0-dev.2) で OOMKilled になったため安定版タグへ固定
+          image: ghcr.io/berriai/litellm:v1.112.2
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            allowPrivilegeEscalation: false
+            runAsNonRoot: true
+            runAsUser: 65532
+            runAsGroup: 65532
+            capabilities:
+              drop:
+                - ALL
+          args:
+            - "--config"
+            - "/app/config.yaml"
+            # Pod 外部から :4000 直叩きで Envoy 認証をバイパスできないようループバック限定にする
+            - "--host"
+            - "127.0.0.1"
+            - "--port"
+            - "4000"
+          env:
+            - name: STORE_MODEL_IN_DB
+              value: "False"
+            - name: LITELLM_LOG
+              value: "INFO"
+            - name: LITELLM_DANGEROUSLY_PERMIT_WEAK_OR_UNSET_MASTER_KEY
+              value: "true"
+            - name: SAKURA_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: litellm-secret
+                  key: SAKURA_API_KEY
+          volumeMounts:
+            - name: config-volume
+              mountPath: /app/config.yaml
+              subPath: config.yaml
+              readOnly: true
+          # 127.0.0.1 待ち受けのため kubelet の httpGet ではなくコンテナ内 exec で確認する
+          livenessProbe:
+            exec:
+              command:
+                - python3
+                - -c
+                - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:4000/health/liveliness', timeout=2)"
+            initialDelaySeconds: 15
+            periodSeconds: 10
+            timeoutSeconds: 3
+          readinessProbe:
+            exec:
+              command:
+                - python3
+                - -c
+                - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:4000/health/readiness', timeout=2)"
+            initialDelaySeconds: 10
+            periodSeconds: 5
+            timeoutSeconds: 3
+          resources:
+            requests:
+              cpu: 100m
+              memory: 512Mi
+            limits:
+              cpu: 1000m
+              memory: 2Gi
+        - name: envoy
+          image: docker.io/envoyproxy/envoy:distroless-v1.40.2
+          imagePullPolicy: IfNotPresent
+          args:
+            - "-c"
+            - "/etc/envoy/envoy.yaml"
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            runAsUser: 65532
+            runAsGroup: 65532
+            capabilities:
+              drop:
+                - ALL
+          ports:
+            - containerPort: 8080
+              name: http
+              protocol: TCP
+            - containerPort: 8081
+              name: health
+              protocol: TCP
+          volumeMounts:
+            - name: envoy-config
+              mountPath: /etc/envoy/envoy.yaml
+              subPath: envoy.yaml
+              readOnly: true
+          livenessProbe:
+            httpGet:
+              path: /live
+              port: health
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 3
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: health
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            timeoutSeconds: 3
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
       volumes:
-      - name: config-volume
-        configMap:
-          name: litellm-config
+        - name: config-volume
+          configMap:
+            name: litellm-config
+        - name: envoy-config
+          configMap:
+            name: litellm-envoy-config

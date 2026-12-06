@@ -1,0 +1,192 @@
+# LiteLLM Pod 内サイドカー Envoy 設定 (SPIRE JWT-SVID 認証・RBAC 認可)
+# 設計標準: nuage-workspace/docs/service-auth.md
+#
+# 他アプリへ流用する際の変更箇所:
+#   1. jwt_authn.providers.spire_jwt_svid.audiences: 受け側サービスの識別子
+#   2. rbac.rules.policies.*.principals: 許可する呼び出し元 SPIFFE ID (sub クレーム)
+#   3. clusters.litellm_local (および route timeout / stream_idle_timeout): バックエンドのポートとタイムアウト
+admin:
+  # Admin エンドポイントは Pod 内ループバックに限定し、/ready のみ許可する
+  address:
+    socket_address:
+      address: 127.0.0.1
+      port_value: 9901
+  allow_paths:
+    - exact: /ready
+
+static_resources:
+  listeners:
+    - name: litellm_ingress
+      address:
+        socket_address:
+          address: 0.0.0.0
+          port_value: 8080
+      filter_chains:
+        - filters:
+            - name: envoy.filters.network.http_connection_manager
+              typed_config:
+                "@type": type.googleapis.com/envoy.extensions.filters.network.http_connection_manager.v3.HttpConnectionManager
+                stat_prefix: litellm_http
+                # LiteLLM の request_timeout (600s) に合わせる
+                stream_idle_timeout: 600s
+                access_log:
+                  - name: envoy.access_loggers.stdout
+                    typed_config:
+                      "@type": type.googleapis.com/envoy.extensions.access_loggers.stream.v3.StdoutAccessLog
+                route_config:
+                  name: litellm_route
+                  virtual_hosts:
+                    - name: litellm_backend
+                      domains: ["*"]
+                      routes:
+                        - match:
+                            prefix: "/"
+                          route:
+                            cluster: litellm_local
+                            timeout: 600s
+                http_filters:
+                  - name: envoy.filters.http.jwt_authn
+                    typed_config:
+                      "@type": type.googleapis.com/envoy.extensions.filters.http.jwt_authn.v3.JwtAuthentication
+                      providers:
+                        spire_jwt_svid:
+                          # SPIRE JWT-SVID の iss は環境により不定・省略されるため必須にしない
+                          audiences:
+                            - "litellm"
+                          clock_skew_seconds: 30
+                          from_headers:
+                            - name: Authorization
+                              value_prefix: "Bearer "
+                          # Envoy で認証を終端し、SPIRE JWT-SVID をバックエンドへ転送しない
+                          forward: false
+                          payload_in_metadata: spiffe_jwt
+                          remote_jwks:
+                            http_uri:
+                              uri: "http://spiffe-oidc-discovery-provider.spire.svc.cluster.local/keys"
+                              cluster: spire_oidc_jwks
+                              timeout: 5s
+                            # Envoy は未知の kid で即時再取得しないため、短めの周期でバックグラウンド更新し
+                            # SPIRE Server 再起動による鍵交代に自動追従する
+                            cache_duration: 30s
+                            async_fetch:
+                              fast_listener: false
+                              failed_refetch_duration: 2s
+                            retry_policy:
+                              num_retries: 2
+                      rules:
+                        - match:
+                            prefix: "/"
+                          requires:
+                            provider_name: spire_jwt_svid
+                  - name: envoy.filters.http.rbac
+                    typed_config:
+                      "@type": type.googleapis.com/envoy.extensions.filters.http.rbac.v3.RBAC
+                      rules:
+                        action: ALLOW
+                        policies:
+                          allowed_spiffe_clients:
+                            permissions:
+                              - any: true
+                            principals:
+                              - sourced_metadata:
+                                  metadata_matcher:
+                                    filter: envoy.filters.http.jwt_authn
+                                    path:
+                                      - key: spiffe_jwt
+                                      - key: sub
+                                    value:
+                                      string_match:
+                                        exact: "spiffe://nuage/ns/nuage-monitoring-stack/sa/chat-bot"
+                              - sourced_metadata:
+                                  metadata_matcher:
+                                    filter: envoy.filters.http.jwt_authn
+                                    path:
+                                      - key: spiffe_jwt
+                                      - key: sub
+                                    value:
+                                      string_match:
+                                        exact: "spiffe://nuage/ns/pechka/sa/tech-feed-collect"
+                  - name: envoy.filters.http.router
+                    typed_config:
+                      "@type": type.googleapis.com/envoy.extensions.filters.http.router.v3.Router
+
+    # kubelet プローブ専用のヘルスチェックリスナー (Admin ポート 9901 を外部公開しない)
+    - name: envoy_health
+      address:
+        socket_address:
+          address: 0.0.0.0
+          port_value: 8081
+      filter_chains:
+        - filters:
+            - name: envoy.filters.network.http_connection_manager
+              typed_config:
+                "@type": type.googleapis.com/envoy.extensions.filters.network.http_connection_manager.v3.HttpConnectionManager
+                stat_prefix: envoy_health_http
+                route_config:
+                  name: health_route
+                  virtual_hosts:
+                    - name: health
+                      domains: ["*"]
+                      routes:
+                        - match:
+                            path: "/ready"
+                          route:
+                            cluster: envoy_admin
+                        - match:
+                            path: "/live"
+                          direct_response:
+                            status: 200
+                            body:
+                              inline_string: "ok\n"
+                        - match:
+                            prefix: "/"
+                          direct_response:
+                            status: 404
+                http_filters:
+                  - name: envoy.filters.http.router
+                    typed_config:
+                      "@type": type.googleapis.com/envoy.extensions.filters.http.router.v3.Router
+
+  clusters:
+    - name: litellm_local
+      type: STATIC
+      connect_timeout: 5s
+      lb_policy: ROUND_ROBIN
+      load_assignment:
+        cluster_name: litellm_local
+        endpoints:
+          - lb_endpoints:
+              - endpoint:
+                  address:
+                    socket_address:
+                      address: 127.0.0.1
+                      port_value: 4000
+
+    - name: spire_oidc_jwks
+      type: STRICT_DNS
+      dns_lookup_family: V4_ONLY
+      connect_timeout: 5s
+      lb_policy: ROUND_ROBIN
+      load_assignment:
+        cluster_name: spire_oidc_jwks
+        endpoints:
+          - lb_endpoints:
+              - endpoint:
+                  address:
+                    socket_address:
+                      address: spiffe-oidc-discovery-provider.spire.svc.cluster.local
+                      port_value: 80
+
+    - name: envoy_admin
+      type: STATIC
+      connect_timeout: 1s
+      lb_policy: ROUND_ROBIN
+      load_assignment:
+        cluster_name: envoy_admin
+        endpoints:
+          - lb_endpoints:
+              - endpoint:
+                  address:
+                    socket_address:
+                      address: 127.0.0.1
+                      port_value: 9901
