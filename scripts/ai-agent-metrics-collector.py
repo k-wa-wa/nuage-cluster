@@ -10,9 +10,11 @@ Prometheus exposition format で VictoriaMetrics へ送信する。
 
 import argparse
 from contextlib import closing
+import datetime
 import functools
 import glob
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -583,23 +585,167 @@ EFFORT_AND_VARIANT_SUFFIX_RE = re.compile(
 )
 
 VALID_RATE_KEYS = {"input", "output", "cache_read", "cache_creation"}
+DATE_STR_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+MIN_VALID_EPOCH_SECONDS = 1_000_000_000
+MILLISECOND_EPOCH_THRESHOLD = 100_000_000_000
 MODEL_LABEL_RE = re.compile(r'(?:^|,)model="([^"]+)"')
 
 
-def parse_rates_yaml(content: str) -> dict[str, dict[str, float]]:
+def _local_today() -> datetime.date:
+    """ホストのローカルタイムゾーンにおける現在日付を返す"""
+    return datetime.datetime.now().astimezone().date()
+
+
+def parse_iso_timestamp_to_local_date(raw_ts: object) -> datetime.date | None:
+    """ISO8601 タイムスタンプ文字列をローカルタイムゾーンの日付に変換する。無効値は None を返す"""
+    if not isinstance(raw_ts, str):
+        return None
+    s = raw_ts.strip()
+    if not s:
+        return None
+    if s.endswith(("Z", "z")):
+        s = s[:-1] + "+00:00"
+    try:
+        dt = datetime.datetime.fromisoformat(s)
+    except ValueError:
+        return None
+    if dt.tzinfo is not None:
+        return dt.astimezone().date()
+    return dt.date()
+
+
+def parse_epoch_to_local_date(raw_epoch: object) -> datetime.date | None:
+    """Unix epoch（秒またはミリ秒）をローカルタイムゾーンの日付に変換する。ダミー小整数や無効値は None を返す"""
+    if isinstance(raw_epoch, bool):
+        return None
+    if isinstance(raw_epoch, (int, float)):
+        val = float(raw_epoch)
+    elif isinstance(raw_epoch, str):
+        s = raw_epoch.strip()
+        if not s:
+            return None
+        try:
+            val = float(s)
+        except ValueError:
+            return None
+    else:
+        return None
+
+    if not math.isfinite(val) or val < MIN_VALID_EPOCH_SECONDS:
+        return None
+
+    sec = val / 1000.0 if val >= MILLISECOND_EPOCH_THRESHOLD else val
+    try:
+        return datetime.datetime.fromtimestamp(sec, tz=datetime.timezone.utc).astimezone().date()
+    except (OverflowError, OSError, ValueError):
+        return None
+
+
+def _parse_rate_date(raw_date: str, line_no: int, field_name: str) -> datetime.date:
+    """単価期間の日付文字列 (YYYY-MM-DD) をパースして検証する"""
+    if not DATE_STR_RE.match(raw_date):
+        raise ValueError(f"行 {line_no}: {field_name} の日付形式が YYYY-MM-DD ではない ({raw_date})")
+    try:
+        return datetime.date.fromisoformat(raw_date)
+    except ValueError as e:
+        raise ValueError(f"行 {line_no}: {field_name} に存在しない日付が指定されている ({raw_date})") from e
+
+
+def _parse_rate_kv(kv_text: str, line_no: int, raw_line: str) -> tuple[str, str]:
+    """'key: value' 形式の文字列を分解し、クォートと前後空白を除去する"""
+    if ":" not in kv_text:
+        raise ValueError(f"行 {line_no}: キーと値の区切り ':' が存在しない: {raw_line}")
+    k, v = kv_text.split(":", 1)
+    key = k.strip().strip("'\"")
+    val_str = v.strip().strip("'\"")
+    if not key or not val_str:
+        raise ValueError(f"行 {line_no}: 単価のキーまたは値が空である: {raw_line}")
+    return key, val_str
+
+
+def _parse_rate_float(val_str: str, line_no: int) -> float:
+    """単価文字列を非負の有限浮動小数点数としてパースする"""
+    try:
+        val = float(val_str)
+    except ValueError as e:
+        raise ValueError(f"行 {line_no}: 単価が数値ではない ({val_str})") from e
+    if not math.isfinite(val) or val < 0:
+        raise ValueError(f"行 {line_no}: 単価に負数または非有限値は指定できない ({val})")
+    return val
+
+
+def _finalize_period_item(model_key: str, item: dict[str, object], start_line: int) -> dict[str, object]:
+    """期間エントリの必須フィールド・日付整合性・単価項目有無を検証する"""
+    from_date = item["from"]
+    until_date = item["until"]
+    item_rates = item["rates"]
+    if from_date is None and until_date is None:
+        raise ValueError(f"行 {start_line}: モデル '{model_key}' の期間エントリに from と until の両方が省略されている")
+    if isinstance(from_date, datetime.date) and isinstance(until_date, datetime.date) and from_date > until_date:
+        raise ValueError(
+            f"行 {start_line}: モデル '{model_key}' の適用期間で from ({from_date}) が until ({until_date}) より後になっている"
+        )
+    if not item_rates:
+        raise ValueError(f"行 {start_line}: モデル '{model_key}' の期間エントリに単価項目が定義されていない")
+    return item
+
+
+def _validate_period_overlaps(model_key: str, periods: list[dict[str, object]]) -> None:
+    """同一モデル内の期間エントリに重複（オーバーラップ）が無いことを検証する"""
+    sorted_items = sorted(
+        periods,
+        key=lambda item: (
+            item["from"] if isinstance(item["from"], datetime.date) else datetime.date.min,
+            item["until"] if isinstance(item["until"], datetime.date) else datetime.date.max,
+        ),
+    )
+    for prev, curr in zip(sorted_items, sorted_items[1:]):
+        prev_until = prev["until"]
+        curr_from = curr["from"]
+        if not isinstance(prev_until, datetime.date) or not isinstance(curr_from, datetime.date) or curr_from <= prev_until:
+            raise ValueError(f"モデル '{model_key}' の適用期間が重複している")
+
+
+def parse_rates_yaml(content: str) -> dict[str, dict[str, float] | list[dict[str, object]]]:
     """
-    外部ライブラリ (PyYAML) に依存せず、2階層のモデル単価定義 YAML をパースする。
-    書式:
-      model-name:
-        input: 15.00
-        output: 75.00
-        cache_read: 1.50
-        cache_creation: 18.75
+    外部ライブラリ (PyYAML) に依存せず、モデル単価定義 YAML をパースする。
+    フラット形式（全期間共通）とリスト形式（from/until による日付範囲指定）をサポートする。
     """
-    rates: dict[str, dict[str, float]] = {}
+    rates: dict[str, dict[str, float] | list[dict[str, object]]] = {}
     normalized_models: dict[str, str] = {}
     current_model: str | None = None
-    current_indent: int | None = None
+    model_mode: str | None = None
+    flat_indent: int | None = None
+    list_indent: int | None = None
+    current_item: dict[str, object] | None = None
+    current_item_indent: int | None = None
+    current_item_start_line: int = 0
+    current_item_seen_keys: set[str] = set()
+
+    def _flush_current_item() -> None:
+        nonlocal current_item, current_item_indent, current_item_seen_keys
+        if current_model is not None and current_item is not None:
+            finalized = _finalize_period_item(current_model, current_item, current_item_start_line)
+            model_list = rates[current_model]
+            assert isinstance(model_list, list)
+            model_list.append(finalized)
+            current_item = None
+            current_item_indent = None
+            current_item_seen_keys = set()
+
+    def _apply_period_kv(key: str, val_str: str, line_no: int) -> None:
+        assert current_item is not None and current_model is not None
+        if key in current_item_seen_keys:
+            raise ValueError(f"行 {line_no}: 期間エントリ内でキーが重複している ({current_model}.{key})")
+        current_item_seen_keys.add(key)
+        if key in ("from", "until"):
+            current_item[key] = _parse_rate_date(val_str, line_no, key)
+        elif key in VALID_RATE_KEYS:
+            item_rates = current_item["rates"]
+            assert isinstance(item_rates, dict)
+            item_rates[key] = _parse_rate_float(val_str, line_no)
+        else:
+            raise ValueError(f"行 {line_no}: 未知の単価項目キーである ({key})")
 
     for line_no, raw_line in enumerate(content.splitlines(), start=1):
         # コメント除去
@@ -614,6 +760,7 @@ def parse_rates_yaml(content: str) -> dict[str, dict[str, float]]:
             raise ValueError(f"行 {line_no}: インデントにタブ文字は使用できない")
 
         if indent == 0:
+            _flush_current_item()
             if not stripped.endswith(":") or ":" in stripped[:-1]:
                 raise ValueError(f"行 {line_no}: トップレベルのモデル定義が不正: {raw_line}")
             model_key = stripped[:-1].strip().strip("'\"")
@@ -628,42 +775,112 @@ def parse_rates_yaml(content: str) -> dict[str, dict[str, float]]:
                 )
             normalized_models[norm_model_key] = model_key
             current_model = model_key
-            current_indent = None
+            model_mode = None
+            flat_indent = None
+            list_indent = None
             rates[current_model] = {}
         else:
             if current_model is None:
                 raise ValueError(f"行 {line_no}: モデル定義より前に単価項目が記述されている: {raw_line}")
-            if current_indent is None:
-                current_indent = indent
-            elif indent != current_indent:
-                raise ValueError(f"行 {line_no}: インデント幅が揃っていない: {raw_line}")
-            if ":" not in stripped:
-                raise ValueError(f"行 {line_no}: キーと値の区切り ':' が存在しない: {raw_line}")
-            k, v = stripped.split(":", 1)
-            key = k.strip().strip("'\"")
-            val_str = v.strip().strip("'\"")
-            if not key or not val_str:
-                raise ValueError(f"行 {line_no}: 単価のキーまたは値が空である: {raw_line}")
-            if key not in VALID_RATE_KEYS:
-                raise ValueError(f"行 {line_no}: 未知の単価項目キーである ({key})")
-            if key in rates[current_model]:
-                raise ValueError(f"行 {line_no}: 単価項目キーが重複している ({current_model}.{key})")
-            try:
-                val = float(val_str)
-            except ValueError as e:
-                raise ValueError(f"行 {line_no}: 単価が数値ではない ({val_str})") from e
-            if val < 0:
-                raise ValueError(f"行 {line_no}: 単価に負の値は指定できない ({val})")
-            rates[current_model][key] = val
+
+            is_dash = stripped == "-" or stripped.startswith("- ")
+            if model_mode is None:
+                if is_dash:
+                    model_mode = "list"
+                    list_indent = indent
+                    rates[current_model] = []
+                else:
+                    model_mode = "flat"
+                    flat_indent = indent
+
+            if model_mode == "flat":
+                if is_dash:
+                    raise ValueError(f"行 {line_no}: フラット形式とリスト形式を混在させることはできない: {raw_line}")
+                if indent != flat_indent:
+                    raise ValueError(f"行 {line_no}: インデント幅が揃っていない: {raw_line}")
+                key, val_str = _parse_rate_kv(stripped, line_no, raw_line)
+                if key not in VALID_RATE_KEYS:
+                    raise ValueError(f"行 {line_no}: 未知の単価項目キーである ({key})")
+                model_dict = rates[current_model]
+                assert isinstance(model_dict, dict)
+                if key in model_dict:
+                    raise ValueError(f"行 {line_no}: 単価項目キーが重複している ({current_model}.{key})")
+                model_dict[key] = _parse_rate_float(val_str, line_no)
+            else:
+                if is_dash:
+                    if indent != list_indent:
+                        raise ValueError(f"行 {line_no}: リスト要素のインデント幅が揃っていない: {raw_line}")
+                    _flush_current_item()
+                    current_item = {"from": None, "until": None, "rates": {}}
+                    current_item_start_line = line_no
+                    current_item_seen_keys = set()
+                    after_dash = stripped[1:]
+                    if after_dash.strip():
+                        ws_len = len(after_dash) - len(after_dash.lstrip(" \t"))
+                        if "\t" in after_dash[:ws_len]:
+                            raise ValueError(f"行 {line_no}: インデントにタブ文字は使用できない")
+                        current_item_indent = indent + 1 + ws_len
+                        key, val_str = _parse_rate_kv(after_dash.strip(), line_no, raw_line)
+                        _apply_period_kv(key, val_str, line_no)
+                    else:
+                        current_item_indent = None
+                else:
+                    assert list_indent is not None
+                    if indent == list_indent:
+                        raise ValueError(f"行 {line_no}: フラット形式とリスト形式を混在させることはできない: {raw_line}")
+                    if indent < list_indent:
+                        raise ValueError(f"行 {line_no}: インデント幅が揃っていない: {raw_line}")
+                    if current_item is None:
+                        raise ValueError(f"行 {line_no}: リスト要素の開始前に項目が記述されている: {raw_line}")
+                    if current_item_indent is None:
+                        current_item_indent = indent
+                    elif indent != current_item_indent:
+                        raise ValueError(f"行 {line_no}: インデント幅が揃っていない: {raw_line}")
+                    key, val_str = _parse_rate_kv(stripped, line_no, raw_line)
+                    _apply_period_kv(key, val_str, line_no)
+
+    _flush_current_item()
 
     for model_key, model_rates in rates.items():
         if not model_rates:
             raise ValueError(f"モデル '{model_key}' に単価項目が定義されていない")
+        if isinstance(model_rates, list):
+            _validate_period_overlaps(model_key, model_rates)
 
     return rates
 
 
-def load_rates(path: str) -> dict[str, dict[str, float]]:
+def resolve_rate_for_date(
+    rate_entry: dict[str, float] | list[dict[str, object]],
+    target_date: datetime.date | None = None,
+) -> dict[str, float] | None:
+    """単価定義エントリ（フラット辞書または日付範囲リスト）から指定日に適用される単価辞書を返す"""
+    if isinstance(rate_entry, dict):
+        return rate_entry
+    if not isinstance(rate_entry, list):
+        return None
+    if target_date is None:
+        target_date = _local_today()
+    for period in rate_entry:
+        if not isinstance(period, dict):
+            continue
+        from_date = period.get("from")
+        until_date = period.get("until")
+        if isinstance(from_date, str):
+            from_date = datetime.date.fromisoformat(from_date)
+        if isinstance(until_date, str):
+            until_date = datetime.date.fromisoformat(until_date)
+        if from_date is not None and target_date < from_date:
+            continue
+        if until_date is not None and target_date > until_date:
+            continue
+        period_rates = period.get("rates")
+        if isinstance(period_rates, dict):
+            return period_rates
+    return None
+
+
+def load_rates(path: str) -> dict[str, dict[str, float] | list[dict[str, object]]]:
     """指定されたパスから rates.yaml を読み込んでパースする"""
     if not path or not os.path.exists(path):
         raise RuntimeError(f"単価定義ファイルが存在しない: {path}")
@@ -675,7 +892,7 @@ def load_rates(path: str) -> dict[str, dict[str, float]]:
         raise RuntimeError(f"単価定義ファイル読み込み失敗 ({path}): {e}") from e
 
 
-def build_rate_norm_map(rates: dict[str, dict[str, float]]) -> dict[str, str]:
+def build_rate_norm_map(rates: dict[str, object]) -> dict[str, str]:
     """rates キーの正規化マップを構築（例: gemini-3.8-flash -> gemini-3-8-flash）"""
     norm_map: dict[str, str] = {}
     for k in rates:
@@ -686,7 +903,7 @@ def build_rate_norm_map(rates: dict[str, dict[str, float]]) -> dict[str, str]:
 
 def match_model_rate_key(
     model: str,
-    rates: dict[str, dict[str, float]],
+    rates: dict[str, object],
     norm_map: dict[str, str] | None = None,
 ) -> str | None:
     """
@@ -773,7 +990,7 @@ class MetricsCollector:
         dry_run: bool = False,
         verbose: bool = False,
         rates_file: str | None = None,
-        rates: dict[str, dict[str, float]] | None = None,
+        rates: dict[str, dict[str, float] | list[dict[str, object]]] | None = None,
     ):
         self.state_file = state_file
         self.vm_url = vm_url.rstrip("/")
@@ -808,12 +1025,19 @@ class MetricsCollector:
             self._warned_unpriced_models.add(model)
             self.warn(f"単価未定義のモデル: {model} (コストを 0 として扱う)")
 
-    def _resolve_model_rates(self, model: str) -> dict[str, float] | None:
-        """モデル名から対応する単価辞書を取得"""
+    def _resolve_model_rates(
+        self,
+        model: str,
+        target_date: datetime.date | None = None,
+    ) -> dict[str, float] | None:
+        """モデル名と対象日付から対応する単価辞書を取得"""
         rate_key = match_model_rate_key(model, self.rates, norm_map=self._rate_norm_map)
         if rate_key is None:
             return None
-        return self.rates.get(rate_key)
+        rate_entry = self.rates.get(rate_key)
+        if rate_entry is None:
+            return None
+        return resolve_rate_for_date(rate_entry, target_date=target_date)
 
     def calculate_cost_usd(
         self,
@@ -823,12 +1047,13 @@ class MetricsCollector:
         cache_read: int = 0,
         cache_creation: int = 0,
         unpriced_models: set[str] | None = None,
+        usage_date: datetime.date | None = None,
     ) -> float:
         """トークン増分から USD コストを算出（100万トークンあたり単価）"""
         if input_tokens <= 0 and output_tokens <= 0 and cache_read <= 0 and cache_creation <= 0:
             return 0.0
 
-        model_rates = self._resolve_model_rates(model)
+        model_rates = self._resolve_model_rates(model, target_date=usage_date)
         if model_rates is None:
             if unpriced_models is not None:
                 unpriced_models.add(model)
@@ -1195,6 +1420,7 @@ class MetricsCollector:
                                 temp_counters[key] = temp_counters.get(key, 0) + count
 
                         if input_tokens > 0 or output_tokens > 0 or cache_read > 0 or cache_creation > 0:
+                            usage_date = parse_iso_timestamp_to_local_date(record.get("timestamp"))
                             cost_inc = self.calculate_cost_usd(
                                 model=model,
                                 input_tokens=input_tokens,
@@ -1202,6 +1428,7 @@ class MetricsCollector:
                                 cache_read=cache_read,
                                 cache_creation=cache_creation,
                                 unpriced_models=temp_unpriced_models,
+                                usage_date=usage_date,
                             )
                             cost_key = f'agent="claude",branch="{branch}",model="{model}",phase="{effective_phase}",repo="{repo}",task="{effective_task}"'
                             temp_costs[cost_key] = round(temp_costs.get(cost_key, 0.0) + cost_inc, 10)
@@ -1469,12 +1696,14 @@ class MetricsCollector:
                                 key = f'agent="agy",branch="{branch}",model="{current_model}",phase="{phase}",repo="{repo}",task="{effective_task}",type="{token_type}"'
                                 temp_counters[key] = temp_counters.get(key, 0) + count
 
+                            usage_date = parse_iso_timestamp_to_local_date(record.get("created_at"))
                             cost_inc = self.calculate_cost_usd(
                                 model=current_model,
                                 input_tokens=input_tokens,
                                 output_tokens=output_tokens,
                                 cache_read=cache_read,
                                 unpriced_models=temp_unpriced_models,
+                                usage_date=usage_date,
                             )
                             cost_key = f'agent="agy",branch="{branch}",model="{current_model}",phase="{phase}",repo="{repo}",task="{effective_task}"'
                             temp_costs[cost_key] = round(temp_costs.get(cost_key, 0.0) + cost_inc, 10)
@@ -1815,6 +2044,7 @@ class MetricsCollector:
                                 temp_counters[key] = temp_counters.get(key, 0) + count
 
                         if non_cached_input > 0 or output_tokens > 0 or cache_read > 0 or cache_creation > 0:
+                            usage_date = parse_iso_timestamp_to_local_date(record.get("timestamp"))
                             cost_inc = self.calculate_cost_usd(
                                 model=current_model,
                                 input_tokens=non_cached_input,
@@ -1822,6 +2052,7 @@ class MetricsCollector:
                                 cache_read=cache_read,
                                 cache_creation=cache_creation,
                                 unpriced_models=temp_unpriced_models,
+                                usage_date=usage_date,
                             )
                             cost_key = f'agent="codex",branch="{branch}",model="{current_model}",phase="{effective_phase}",repo="{repo}",task="{effective_task}"'
                             temp_costs[cost_key] = round(temp_costs.get(cost_key, 0.0) + cost_inc, 10)
@@ -1906,7 +2137,7 @@ class MetricsCollector:
                     pending = []
 
                     # 生成途中の行は完了まで再確認する。fork 前からあるメッセージは stats と同じ条件で除く。
-                    for seq, completed, model_id, raw_tokens in db.execute("""
+                    for seq, completed, model_id, raw_tokens, time_created in db.execute("""
                         WITH messages AS (
                             SELECT seq, type, time_created, data FROM session_message
                             WHERE session_id = :session AND seq > :after
@@ -1919,7 +2150,8 @@ class MetricsCollector:
                             CASE WHEN type = 'assistant' THEN json_extract(data, '$.time.completed') IS NOT NULL
                                  ELSE json_extract(data, '$.status') IN ('completed', 'failed') END,
                             json_extract(data, '$.model.id'),
-                            json_extract(data, '$.tokens')
+                            json_extract(data, '$.tokens'),
+                            time_created
                         FROM messages
                         WHERE time_created >= :earliest AND type IN ('assistant', 'compaction')
                     """, {
@@ -1950,6 +2182,7 @@ class MetricsCollector:
                             if count > 0 or token_type in ("input", "output"):
                                 key = f'{labels},type="{token_type}"'
                                 token_counters[key] = token_counters.get(key, 0) + count
+                        usage_date = parse_epoch_to_local_date(time_created)
                         cost_counters[labels] = cost_counters.get(labels, 0.0) + self.calculate_cost_usd(
                             model=model,
                             input_tokens=counts["input"],
@@ -1957,6 +2190,7 @@ class MetricsCollector:
                             cache_read=counts["cache_read"],
                             cache_creation=counts["cache_creation"],
                             unpriced_models=unpriced_models,
+                            usage_date=usage_date,
                         )
                         if not counted:
                             key = f'agent="opencode",branch="{branch}",phase="portal",repo="{repo}"'
@@ -2218,10 +2452,11 @@ class MetricsCollector:
         # モデル名の正規化と単価の有無の判定をコスト計算と共有する。
         models = {match.group(1) for key in token_data if (match := MODEL_LABEL_RE.search(key))}
         if models:
+            today = _local_today()
             lines.append("# HELP nuage_ai_agent_model_rate_configured Whether the model has a configured price")
             lines.append("# TYPE nuage_ai_agent_model_rate_configured gauge")
             for model in sorted(models):
-                configured = int(self._resolve_model_rates(model) is not None)
+                configured = int(self._resolve_model_rates(model, target_date=today) is not None)
                 lines.append(f'nuage_ai_agent_model_rate_configured{{model="{escape_prometheus_label(model)}"}} {configured}')
 
         # 2. cost_usd

@@ -3,6 +3,7 @@
 ai-agent-metrics-collector.py の単体テスト。
 """
 
+import datetime
 import importlib
 import json
 import os
@@ -10,6 +11,7 @@ import shutil
 import sqlite3
 import sys
 import tempfile
+import time
 import unittest
 from io import BytesIO
 from pathlib import Path
@@ -38,6 +40,7 @@ get_antigravity_conversation_meta = collector_mod.get_antigravity_conversation_m
 get_antigravity_conversation_repo = collector_mod.get_antigravity_conversation_repo
 parse_rates_yaml = collector_mod.parse_rates_yaml
 load_rates = collector_mod.load_rates
+resolve_rate_for_date = collector_mod.resolve_rate_for_date
 match_model_rate_key = collector_mod.match_model_rate_key
 format_usd = collector_mod.format_usd
 MetricsCollector = collector_mod.MetricsCollector
@@ -79,7 +82,7 @@ class TestOpenCodeMetrics(unittest.TestCase):
                     collector.collect_opencode(path)
                     cost.assert_called_once_with(model="big-pickle", input_tokens=10,
                                                  output_tokens=23, cache_read=4, cache_creation=5,
-                                                 unpriced_models=set())
+                                                 unpriced_models=set(), usage_date=None)
                 self.assertFalse(collector.has_errors)
                 series = collector.state["counters"]
                 labels = 'agent="opencode",branch="feat/foo",model="big-pickle",phase="portal",repo="nuage-cluster",task="portal"'
@@ -1728,14 +1731,16 @@ class TestMetricsCollector(unittest.TestCase):
         self.assertEqual(rates["claude-haiku-5-5"]["cache_creation"], 0.125)
 
         self.assertIn("gemini-3.8-flash", rates)
-        self.assertEqual(rates["gemini-3.8-flash"]["input"], 0.75)
-        self.assertEqual(rates["gemini-3.8-flash"]["output"], 3.75)
-        self.assertEqual(rates["gemini-3.8-flash"]["cache_read"], 0.075)
+        flash_intro = resolve_rate_for_date(rates["gemini-3.8-flash"], datetime.date(2026, 12, 31))
+        flash_std = resolve_rate_for_date(rates["gemini-3.8-flash"], datetime.date(2027, 1, 1))
+        self.assertEqual(flash_intro, {"input": 0.75, "output": 3.75, "cache_read": 0.075})
+        self.assertEqual(flash_std, {"input": 1.50, "output": 7.50, "cache_read": 0.15})
 
         self.assertIn("gemini-4-argon", rates)
-        self.assertEqual(rates["gemini-4-argon"]["input"], 2.00)
-        self.assertEqual(rates["gemini-4-argon"]["output"], 10.00)
-        self.assertEqual(rates["gemini-4-argon"]["cache_read"], 0.10)
+        argon_intro = resolve_rate_for_date(rates["gemini-4-argon"], datetime.date(2026, 11, 30))
+        argon_std = resolve_rate_for_date(rates["gemini-4-argon"], datetime.date(2026, 12, 1))
+        self.assertEqual(argon_intro, {"input": 2.00, "output": 10.00, "cache_read": 0.10})
+        self.assertEqual(argon_std, {"input": 4.00, "output": 20.00, "cache_read": 0.20})
 
         self.assertIn("gemini-4-hydrogen", rates)
         self.assertEqual(rates["gemini-4-hydrogen"]["input"], 1.50)
@@ -1758,14 +1763,24 @@ class TestMetricsCollector(unittest.TestCase):
         self.assertEqual(rates["gemini-pro-orchestrator-neon"]["cache_read"], 0.15)
 
         self.assertIn("orchestrator-argon", rates)
-        self.assertEqual(rates["orchestrator-argon"]["input"], 2.00)
-        self.assertEqual(rates["orchestrator-argon"]["output"], 10.00)
-        self.assertEqual(rates["orchestrator-argon"]["cache_read"], 0.10)
+        self.assertEqual(
+            resolve_rate_for_date(rates["orchestrator-argon"], datetime.date(2026, 11, 30)),
+            {"input": 2.00, "output": 10.00, "cache_read": 0.10},
+        )
+        self.assertEqual(
+            resolve_rate_for_date(rates["orchestrator-argon"], datetime.date(2026, 12, 1)),
+            {"input": 4.00, "output": 20.00, "cache_read": 0.20},
+        )
 
         self.assertIn("gemini-pro-orchestrator-g1-pro", rates)
-        self.assertEqual(rates["gemini-pro-orchestrator-g1-pro"]["input"], 2.00)
-        self.assertEqual(rates["gemini-pro-orchestrator-g1-pro"]["output"], 10.00)
-        self.assertEqual(rates["gemini-pro-orchestrator-g1-pro"]["cache_read"], 0.10)
+        self.assertEqual(
+            resolve_rate_for_date(rates["gemini-pro-orchestrator-g1-pro"], datetime.date(2026, 11, 30)),
+            {"input": 2.00, "output": 10.00, "cache_read": 0.10},
+        )
+        self.assertEqual(
+            resolve_rate_for_date(rates["gemini-pro-orchestrator-g1-pro"], datetime.date(2026, 12, 1)),
+            {"input": 4.00, "output": 20.00, "cache_read": 0.20},
+        )
 
         self.assertIn("gpt-oss-120b", rates)
         self.assertIn("gpt-6-astra", rates)
@@ -1917,6 +1932,7 @@ class TestMetricsCollector(unittest.TestCase):
                 "step_index": 1,
                 "source": "MODEL",
                 "type": "PLANNER_RESPONSE",
+                "created_at": "2026-11-15T10:00:00Z",
                 "input_tokens": 500_000,
                 "output_tokens": 100_000,
                 "cache_read_tokens": 400_000,
@@ -2622,6 +2638,7 @@ class TestMetricsCollector(unittest.TestCase):
                 "step_index": 1,
                 "source": "MODEL",
                 "type": "PLANNER_RESPONSE",
+                "created_at": "2026-11-15T10:00:00Z",
                 "input_tokens": 200_000,
                 "output_tokens": 50_000,
                 "content": f"ワークスペース {ws_with_brief} の変更をレビューした。",
@@ -2859,6 +2876,7 @@ class TestMetricsCollector(unittest.TestCase):
                 "step_index": 1,
                 "source": "MODEL",
                 "type": "PLANNER_RESPONSE",
+                "created_at": "2026-11-15T10:00:00Z",
                 "input_tokens": 100_000,
                 "output_tokens": 25_000,
                 "content": f"ワークスペース {ws_reused} を確認した。",
@@ -4828,6 +4846,7 @@ class TestMetricsCollector(unittest.TestCase):
                 "step_index": 3,
                 "source": "MODEL",
                 "type": "PLANNER_RESPONSE",
+                "created_at": "2026-11-15T10:00:00Z",
                 "model": "gemini-pro-orchestrator-g1-pro",
                 "input_tokens": 100_000,
                 "output_tokens": 10_000,
@@ -4903,6 +4922,7 @@ class TestMetricsCollector(unittest.TestCase):
                 "step_index": 1,
                 "source": "MODEL",
                 "type": "PLANNER_RESPONSE",
+                "created_at": "2026-11-15T10:00:00Z",
                 "model": "gemini-pro-orchestrator-g1-pro",
                 "input_tokens": 100_000,
                 "output_tokens": 10_000,
@@ -5047,6 +5067,340 @@ class TestMetricsCollector(unittest.TestCase):
         self.assertAlmostEqual(costs[k_hydrogen], 0.60, places=8)
         for k in tokens:
             self.assertNotIn("gemini-3-8-flash", k)
+
+    def test_date_range_rates_parser_valid_and_invalid(self):
+        # 正常系: until のみ、from + until 両方、from のみ、クォート付き、- のみ改行形式、フラット形式との共存
+        yaml_text = """
+flat-model:
+  input: 1.0
+  output: 2.0
+
+ranged-model:
+  - until: 2026-11-30
+    input: 2.0
+    output: 10.0
+    cache_read: 0.1
+  - from: "2026-12-01"
+    until: '2026-12-31'
+    input: 3.0
+    output: 15.0
+  -
+    from: 2027-02-01
+    input: 4.0
+    output: 20.0
+    cache_creation: 5.0
+"""
+        parsed = parse_rates_yaml(yaml_text)
+        self.assertEqual(parsed["flat-model"], {"input": 1.0, "output": 2.0})
+        self.assertIsInstance(parsed["ranged-model"], list)
+
+        # until のみ（〜まで）
+        self.assertEqual(resolve_rate_for_date(parsed["ranged-model"], datetime.date(2026, 1, 1))["input"], 2.0)
+        self.assertEqual(resolve_rate_for_date(parsed["ranged-model"], datetime.date(2026, 11, 30))["input"], 2.0)
+        # from + until（閉区間境界）
+        self.assertEqual(resolve_rate_for_date(parsed["ranged-model"], datetime.date(2026, 12, 1))["input"], 3.0)
+        self.assertEqual(resolve_rate_for_date(parsed["ranged-model"], datetime.date(2026, 12, 31))["input"], 3.0)
+        # 隙間期間（2027-01-01〜2027-01-31）は None
+        self.assertIsNone(resolve_rate_for_date(parsed["ranged-model"], datetime.date(2027, 1, 1)))
+        self.assertIsNone(resolve_rate_for_date(parsed["ranged-model"], datetime.date(2027, 1, 31)))
+        # from のみ（〜以降）
+        self.assertEqual(resolve_rate_for_date(parsed["ranged-model"], datetime.date(2027, 2, 1))["input"], 4.0)
+        self.assertEqual(resolve_rate_for_date(parsed["ranged-model"], datetime.date(2030, 1, 1))["input"], 4.0)
+
+        # 異常系: すべて ValueError を送出すること
+        invalid_cases = [
+            # from と until の両方を省略
+            "m:\n  - input: 1.0\n",
+            # YYYY-MM-DD 形式でない
+            "m:\n  - from: 2026/12/01\n    input: 1.0\n",
+            "m:\n  - from: 20261201\n    input: 1.0\n",
+            "m:\n  - until: 2026-12-1\n    input: 1.0\n",
+            "m:\n  - from: not-a-date\n    input: 1.0\n",
+            # 存在しない日付
+            "m:\n  - from: 2026-02-30\n    input: 1.0\n",
+            "m:\n  - until: 2026-13-01\n    input: 1.0\n",
+            # from > until
+            "m:\n  - from: 2026-12-10\n    until: 2026-12-01\n    input: 1.0\n",
+            # 期間重複（境界重複）
+            "m:\n  - until: 2026-12-01\n    input: 1.0\n  - from: 2026-12-01\n    input: 2.0\n",
+            # 期間重複（部分重複）
+            "m:\n  - from: 2026-01-01\n    until: 2026-01-31\n    input: 1.0\n  - from: 2026-01-15\n    until: 2026-02-15\n    input: 2.0\n",
+            # 期間重複（無制限区間同士）
+            "m:\n  - until: 2026-11-30\n    input: 1.0\n  - until: 2026-12-31\n    input: 2.0\n",
+            "m:\n  - from: 2026-11-01\n    input: 1.0\n  - from: 2026-12-01\n    input: 2.0\n",
+            # 単価キーなし
+            "m:\n  - from: 2026-12-01\n",
+            # 同一期間内のキー重複
+            "m:\n  - from: 2026-12-01\n    input: 1.0\n    input: 2.0\n",
+            "m:\n  - from: 2026-12-01\n    from: 2026-12-02\n    input: 1.0\n",
+            # 未知キー・非数値・負数・非有限値
+            "m:\n  - from: 2026-12-01\n    unknown_key: 1.0\n",
+            "m:\n  - from: 2026-12-01\n    input: abc\n",
+            "m:\n  - from: 2026-12-01\n    input: -1.0\n",
+            "m:\n  - from: 2026-12-01\n    input: nan\n",
+            # フラット形式とリスト形式の混在
+            "m:\n  input: 1.0\n  - from: 2026-12-01\n    input: 2.0\n",
+            "m:\n  - until: 2026-11-30\n    input: 1.0\n  input: 2.0\n",
+            # インデント不揃い・タブ・空リスト要素
+            "m:\n  - until: 2026-11-30\n      input: 1.0\n",
+            "m:\n  -\n  - from: 2026-12-01\n    input: 1.0\n",
+            "m:\n\t- from: 2026-12-01\n\t  input: 1.0\n",
+        ]
+        for case in invalid_cases:
+            with self.subTest(case=case):
+                with self.assertRaises(ValueError):
+                    parse_rates_yaml(case)
+
+    def test_date_range_cost_across_agents_timezones_and_gaps(self):
+        # JST (+09:00) 環境下で各エージェントのタイムスタンプ・境界日・フォールバック・期間外を検証する
+        repo_rates_path = os.path.join(
+            os.path.dirname(__file__), "..", "nix", "hosts", "atelier", "rates.yaml"
+        )
+        custom_rates_path = os.path.join(self.test_dir, "gap-rates.yaml")
+        with open(custom_rates_path, "w", encoding="utf-8") as f:
+            f.write(
+                "gap-model:\n"
+                "  - from: 2026-11-01\n"
+                "    until: 2026-11-10\n"
+                "    input: 10.0\n"
+                "    output: 20.0\n"
+                "  - from: 2026-11-20\n"
+                "    input: 30.0\n"
+                "    output: 60.0\n"
+            )
+
+        ws_dir = os.path.join(self.test_dir, "workspaces", "nuage-cluster", "ws-tz")
+        git_dir = os.path.join(ws_dir, ".git")
+        os.makedirs(git_dir, exist_ok=True)
+        with open(os.path.join(git_dir, "HEAD"), "w", encoding="utf-8") as f:
+            f.write("ref: refs/heads/feat/tz-rates\n")
+
+        # 1. Antigravity: JST で 11/30 (2026-11-30T14:59:59Z -> 2026-11-30 23:59:59 JST) と 12/01 (2026-11-30T15:00:00Z -> 2026-12-01 00:00:00 JST)
+        #    および created_at 無しフォールバック + gemini-3.8-flash の 12/31 vs 01/01
+        agy_dir = os.path.join(self.test_dir, "brain", "conv-tz", ".system_generated", "logs")
+        os.makedirs(agy_dir, exist_ok=True)
+        agy_path = os.path.join(agy_dir, "transcript.jsonl")
+        with open(agy_path, "w", encoding="utf-8") as f:
+            f.write(json.dumps({
+                "step_index": 0,
+                "source": "USER_EXPLICIT",
+                "type": "USER_INPUT",
+                "created_at": "2026-11-30T14:59:59Z",
+                "content": "<USER_REQUEST>あなたはコードレビュアーである。</USER_REQUEST><USER_SETTINGS_CHANGE>The user changed setting `Model Selection` from None to Orchestrator (Argon).</USER_SETTINGS_CHANGE>",
+            }) + "\n")
+            # JST 2026-11-30 23:59:59 -> Argon 導入価格 (2.00 / 10.00 / 0.10): 100k in ($0.20) + 10k out ($0.10) = $0.30
+            f.write(json.dumps({
+                "step_index": 1,
+                "source": "MODEL",
+                "type": "PLANNER_RESPONSE",
+                "created_at": "2026-11-30T14:59:59Z",
+                "input_tokens": 100_000,
+                "output_tokens": 10_000,
+                "content": f"ワークスペース {ws_dir} 確認1",
+            }) + "\n")
+            # JST 2026-12-01 00:00:00 -> Argon 標準価格 (4.00 / 20.00 / 0.20): 100k in ($0.40) + 10k out ($0.20) = $0.60
+            f.write(json.dumps({
+                "step_index": 2,
+                "source": "MODEL",
+                "type": "PLANNER_RESPONSE",
+                "created_at": "2026-11-30T15:00:00Z",
+                "input_tokens": 100_000,
+                "output_tokens": 10_000,
+                "content": "確認2",
+            }) + "\n")
+            # タイムスタンプ無し・不正値 -> _local_today (2026-12-02) へフォールバック (Argon 標準価格: $0.60)
+            f.write(json.dumps({
+                "step_index": 3,
+                "source": "MODEL",
+                "type": "PLANNER_RESPONSE",
+                "created_at": "invalid-timestamp",
+                "input_tokens": 100_000,
+                "output_tokens": 10_000,
+                "content": "確認3",
+            }) + "\n")
+            # モデル変更: Gemini 3.8 Flash (High)
+            f.write(json.dumps({
+                "step_index": 4,
+                "source": "USER_EXPLICIT",
+                "type": "USER_INPUT",
+                "content": "<USER_SETTINGS_CHANGE>The user changed setting `Model Selection` from Orchestrator (Argon) to Gemini 3.8 Flash (High).</USER_SETTINGS_CHANGE>",
+            }) + "\n")
+            # 2026-12-31 JST -> Flash 導入価格 (0.75 / 3.75): 100k in ($0.075) + 10k out ($0.0375) = $0.1125
+            f.write(json.dumps({
+                "step_index": 5,
+                "source": "MODEL",
+                "type": "PLANNER_RESPONSE",
+                "created_at": "2026-12-31T23:59:59+09:00",
+                "input_tokens": 100_000,
+                "output_tokens": 10_000,
+                "content": "確認4",
+            }) + "\n")
+            # 2027-01-01 JST -> Flash 標準価格 (1.50 / 7.50): 100k in ($0.15) + 10k out ($0.075) = $0.225
+            f.write(json.dumps({
+                "step_index": 6,
+                "source": "MODEL",
+                "type": "PLANNER_RESPONSE",
+                "created_at": "2026-12-31T15:00:00Z",
+                "input_tokens": 100_000,
+                "output_tokens": 10_000,
+                "content": "確認5",
+            }) + "\n")
+
+        # 2. Claude & Codex: 期間あり・隙間日付・現在日フォールバックの検証（gap-rates.yaml 使用）
+        claude_dir = os.path.join(self.test_dir, "projects", "-home-nixos-orca-workspaces-nuage-cluster-ws-tz")
+        os.makedirs(claude_dir, exist_ok=True)
+        claude_path = os.path.join(claude_dir, "sess-gap.jsonl")
+        with open(claude_path, "w", encoding="utf-8") as f:
+            # 2026-11-10 -> 単価 10 / 20 ($1.00)
+            f.write(json.dumps({
+                "type": "assistant",
+                "entrypoint": "cli",
+                "timestamp": "2026-11-10T10:00:00+09:00",
+                "cwd": ws_dir,
+                "gitBranch": "feat/tz-rates",
+                "message": {"id": "c1", "model": "gap-model", "usage": {"input_tokens": 100_000, "output_tokens": 0}},
+            }) + "\n")
+            # 2026-11-15 (隙間) -> 0.0 + 警告
+            f.write(json.dumps({
+                "type": "assistant",
+                "entrypoint": "cli",
+                "timestamp": "2026-11-15T10:00:00+09:00",
+                "cwd": ws_dir,
+                "gitBranch": "feat/tz-rates",
+                "message": {"id": "c2", "model": "gap-model", "usage": {"input_tokens": 100_000, "output_tokens": 0}},
+            }) + "\n")
+
+        codex_dir = os.path.join(self.test_dir, "codex", "sessions", "2026", "11", "20")
+        os.makedirs(codex_dir, exist_ok=True)
+        codex_path = os.path.join(codex_dir, "rollout-tz.jsonl")
+        with open(codex_path, "w", encoding="utf-8") as f:
+            f.write(json.dumps({
+                "type": "session_meta",
+                "payload": {"session_id": "s-tz", "cwd": ws_dir, "source": "cli", "git": {"branch": "feat/tz-rates"}},
+            }) + "\n")
+            f.write(json.dumps({
+                "type": "event_msg",
+                "payload": {"type": "thread_settings_applied", "thread_settings": {"model": "gap-model", "cwd": ws_dir}},
+            }) + "\n")
+            # 2026-11-20 -> 単価 30 / 60 ($3.00)
+            f.write(json.dumps({
+                "type": "token_usage_record",
+                "timestamp": "2026-11-19T15:00:00Z",
+                "payload": {"response_id": "r1", "usage": {"input_tokens": 100_000, "cached_input_tokens": 0, "output_tokens": 0}},
+            }) + "\n")
+
+        # 3. OpenCode: ミリ秒 epoch / 秒 epoch の判定
+        oc_db = Path(self.test_dir) / "opencode-tz.db"
+        with sqlite3.connect(oc_db) as db:
+            db.executescript("""
+                CREATE TABLE session_v2 (id TEXT, directory TEXT, fork_session_id TEXT, time_created INTEGER);
+                CREATE TABLE session_message (session_id TEXT, seq INTEGER, type TEXT, time_created INTEGER, data TEXT);
+            """)
+            db.execute("INSERT INTO session_v2 VALUES ('s1', ?, NULL, 1000)", (ws_dir,))
+            ms_nov10 = int(datetime.datetime(2026, 11, 10, 12, 0, tzinfo=datetime.timezone(datetime.timedelta(hours=9))).timestamp() * 1000)
+            sec_nov20 = int(datetime.datetime(2026, 11, 20, 12, 0, tzinfo=datetime.timezone(datetime.timedelta(hours=9))).timestamp())
+            tok = {"input": 100_000, "output": 0, "reasoning": 0, "cache": {"read": 0, "write": 0}}
+            for seq, ts in [(1, ms_nov10), (2, sec_nov20)]:
+                db.execute(
+                    "INSERT INTO session_message VALUES ('s1', ?, 'assistant', ?, ?)",
+                    (seq, ts, json.dumps({"model": {"id": "gap-model"}, "tokens": tok, "time": {"completed": 1}})),
+                )
+            db.commit()
+
+        orig_tz = os.environ.get("TZ")
+        os.environ["TZ"] = "Asia/Tokyo"
+        if hasattr(time, "tzset"):
+            time.tzset()
+        try:
+            # Antigravity + rates.yaml テスト（現在日付 2026-12-02 固定）
+            collector_repo = MetricsCollector(
+                state_file=os.path.join(self.test_dir, "state-repo.json"),
+                vm_url="http://localhost:8427",
+                dry_run=True,
+                rates_file=repo_rates_path,
+            )
+            orig_glob = collector_mod.glob.glob
+            collector_mod.glob.glob = lambda p: [agy_path] if "antigravity" in p else []
+            try:
+                with mock.patch.object(collector_mod, "_local_today", return_value=datetime.date(2026, 12, 2)):
+                    collector_repo.collect_antigravity()
+            finally:
+                collector_mod.glob.glob = orig_glob
+
+            self.assertFalse(collector_repo.has_errors)
+            costs_repo = collector_repo.state["counters"]["cost_usd"]
+            k_argon = 'agent="agy",branch="feat/tz-rates",model="orchestrator-argon",phase="review",repo="nuage-cluster",task="feat/tz-rates"'
+            k_flash = 'agent="agy",branch="feat/tz-rates",model="gemini-3-8-flash-high",phase="review",repo="nuage-cluster",task="feat/tz-rates"'
+            # 0.30 (11/30) + 0.60 (12/01) + 0.60 (fallback 12/02) = 1.50
+            self.assertAlmostEqual(costs_repo[k_argon], 1.50, places=8)
+            # 0.1125 (12/31) + 0.225 (01/01) = 0.3375
+            self.assertAlmostEqual(costs_repo[k_flash], 0.3375, places=8)
+
+            # Claude / Codex / OpenCode + 隙間日付（警告出力、has_errors=False、rate_configured=0/1）
+            collector_gap = MetricsCollector(
+                state_file=os.path.join(self.test_dir, "state-gap.json"),
+                vm_url="http://localhost:8427",
+                dry_run=True,
+                rates_file=custom_rates_path,
+            )
+            collector_mod.glob.glob = lambda p: [claude_path] if "claude" in p else ([codex_path] if "codex" in p else [])
+            try:
+                with mock.patch.object(collector_gap, "warn", wraps=collector_gap.warn) as mock_warn:
+                    collector_gap.collect_claude()
+                    mock_warn.assert_called_once()
+                    self.assertIn("gap-model", mock_warn.call_args[0][0])
+                collector_gap.collect_codex()
+                collector_gap.collect_opencode(oc_db)
+            finally:
+                collector_mod.glob.glob = orig_glob
+
+            self.assertFalse(collector_gap.has_errors)
+            costs_gap = collector_gap.state["counters"]["cost_usd"]
+            k_claude = 'agent="claude",branch="feat/tz-rates",model="gap-model",phase="portal",repo="nuage-cluster",task="portal"'
+            k_codex = 'agent="codex",branch="feat/tz-rates",model="gap-model",phase="portal",repo="nuage-cluster",task="portal"'
+            k_oc = 'agent="opencode",branch="feat/tz-rates",model="gap-model",phase="portal",repo="nuage-cluster",task="portal"'
+            self.assertAlmostEqual(costs_gap[k_claude], 1.00, places=8)
+            self.assertAlmostEqual(costs_gap[k_codex], 3.00, places=8)
+            self.assertAlmostEqual(costs_gap[k_oc], 4.00, places=8)
+
+            # generate_prometheus_payload 実行日の期間内/期間外で nuage_ai_agent_model_rate_configured が 1 / 0 に切り替わること
+            with mock.patch.object(collector_mod, "_local_today", return_value=datetime.date(2026, 11, 15)):
+                payload_gap = collector_gap.generate_prometheus_payload()
+                self.assertIn('nuage_ai_agent_model_rate_configured{model="gap-model"} 0\n', payload_gap)
+
+            with mock.patch.object(collector_mod, "_local_today", return_value=datetime.date(2026, 11, 20)):
+                payload_ok = collector_gap.generate_prometheus_payload()
+                self.assertIn('nuage_ai_agent_model_rate_configured{model="gap-model"} 1\n', payload_ok)
+
+            # _backfill_cost_from_tokens はローカル現在日付にフォールバックすること
+            backfill_state = {
+                "version": CURRENT_STATE_VERSION,
+                "counters": {
+                    "tokens": {
+                        'agent="claude",branch="main",model="gap-model",phase="portal",repo="nuage-cluster",task="portal",type="input"': 100_000,
+                    },
+                    "sessions": {},
+                    "duration": {},
+                    "autopilot_runs": {},
+                },
+            }
+            backfill_state_path = os.path.join(self.test_dir, "backfill-state.json")
+            with open(backfill_state_path, "w", encoding="utf-8") as f:
+                json.dump(backfill_state, f)
+            with mock.patch.object(collector_mod, "_local_today", return_value=datetime.date(2026, 11, 5)):
+                c_bf = MetricsCollector(state_file=backfill_state_path, vm_url="http://localhost:8427", dry_run=True, rates_file=custom_rates_path)
+                self.assertAlmostEqual(
+                    c_bf.state["counters"]["cost_usd"]['agent="claude",branch="main",model="gap-model",phase="portal",repo="nuage-cluster",task="portal"'],
+                    1.00,
+                    places=8,
+                )
+        finally:
+            if orig_tz is None:
+                os.environ.pop("TZ", None)
+            else:
+                os.environ["TZ"] = orig_tz
+            if hasattr(time, "tzset"):
+                time.tzset()
 
 
 

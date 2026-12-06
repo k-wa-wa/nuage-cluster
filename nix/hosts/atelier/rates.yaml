@@ -28,16 +28,26 @@ claude-haiku-5-5:
 # --- Google Gemini / Antigravity (agy) ---
 # 出典: https://ai.google.dev/gemini-api/docs/pricing
 gemini-3.8-flash:
-  # 2026-12-31 までの導入価格（2027-01-01〜標準価格: input 1.50 / output 7.50 / cache_read 0.15）
-  input: 0.75
-  output: 3.75
-  cache_read: 0.075
+  # 2026-12-31 までの導入価格と 2027-01-01 以降の標準価格
+  - until: 2026-12-31
+    input: 0.75
+    output: 3.75
+    cache_read: 0.075
+  - from: 2027-01-01
+    input: 1.50
+    output: 7.50
+    cache_read: 0.15
 
 gemini-4-argon:
-  # 2026-11-30 までの導入価格（2026-12-01〜標準価格: input 4.00 / output 20.00 / cache_read 0.20）
-  input: 2.00
-  output: 10.00
-  cache_read: 0.10
+  # 2026-11-30 までの導入価格と 2026-12-01 以降の標準価格（2026-12-15 以降は gemini-4-carbon 同額へ自動ルーティング）
+  - until: 2026-11-30
+    input: 2.00
+    output: 10.00
+    cache_read: 0.10
+  - from: 2026-12-01
+    input: 4.00
+    output: 20.00
+    cache_read: 0.20
 
 gemini-4-hydrogen:
   input: 1.50
@@ -63,17 +73,27 @@ gemini-pro-orchestrator-neon:
 
 orchestrator-argon:
   # agy の Model Selection 表記 "Orchestrator (Argon)" の正規化名
-  # 2026-11-30 までの導入価格（2026-12-01〜標準価格: input 4.00 / output 20.00 / cache_read 0.20）
-  input: 2.00
-  output: 10.00
-  cache_read: 0.10
+  # 2026-11-30 までの導入価格と 2026-12-01 以降の標準価格
+  - until: 2026-11-30
+    input: 2.00
+    output: 10.00
+    cache_read: 0.10
+  - from: 2026-12-01
+    input: 4.00
+    output: 20.00
+    cache_read: 0.20
 
 gemini-pro-orchestrator-g1-pro:
   # agy models のスラッグ名
-  # 2026-11-30 までの導入価格（2026-12-01〜標準価格: input 4.00 / output 20.00 / cache_read 0.20）
-  input: 2.00
-  output: 10.00
-  cache_read: 0.10
+  # 2026-11-30 までの導入価格と 2026-12-01 以降の標準価格
+  - until: 2026-11-30
+    input: 2.00
+    output: 10.00
+    cache_read: 0.10
+  - from: 2026-12-01
+    input: 4.00
+    output: 20.00
+    cache_read: 0.20
 
 # --- OpenAI (Codex) / その他 ---
 # 出典: https://developers.openai.com/api/docs/pricing / https://openai.com/api/pricing/
