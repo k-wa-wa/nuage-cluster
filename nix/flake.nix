@@ -110,6 +110,7 @@
             autopilot5.nixosModules.autopilot5
             home-manager.nixosModules.home-manager
             sops-nix.nixosModules.sops
+            ./modules/sops.nix
             ./hosts/base-vm/configuration.nix
             ./modules/common.nix
             ./hosts/atelier/configuration.nix
@@ -131,6 +132,7 @@
             ./modules/common.nix
             ./hosts/loadbalancer/configuration.nix
             sops-nix.nixosModules.sops
+            ./modules/sops.nix
             {
               networking.hostName = "lb-1";
             }
@@ -149,6 +151,7 @@
             ./modules/common.nix
             ./hosts/loadbalancer/configuration.nix
             sops-nix.nixosModules.sops
+            ./modules/sops.nix
             {
               networking.hostName = "lb-2";
             }
@@ -167,6 +170,7 @@
             ./modules/common.nix
             ./hosts/loadbalancer/configuration.nix
             sops-nix.nixosModules.sops
+            ./modules/sops.nix
             {
               networking.hostName = "lb-3";
             }
@@ -185,6 +189,7 @@
             ./modules/common.nix
             ./hosts/postgres-cluster/configuration.nix
             sops-nix.nixosModules.sops
+            ./modules/sops.nix
             {
               networking.hostName = "pg-cluster-1";
             }
@@ -203,6 +208,7 @@
             ./modules/common.nix
             ./hosts/postgres-cluster/configuration.nix
             sops-nix.nixosModules.sops
+            ./modules/sops.nix
             {
               networking.hostName = "pg-cluster-2";
             }
@@ -221,6 +227,7 @@
             ./modules/common.nix
             ./hosts/postgres-cluster/configuration.nix
             sops-nix.nixosModules.sops
+            ./modules/sops.nix
             {
               networking.hostName = "pg-cluster-3";
             }
@@ -272,6 +279,7 @@
             ./modules/common.nix
             ./hosts/mainframe/configuration.nix
             sops-nix.nixosModules.sops
+            ./modules/sops.nix
             {
               networking.hostName = "mainframe";
             }
@@ -306,6 +314,7 @@
             ./modules/common.nix
             ./hosts/swfs-cluster/configuration.nix
             sops-nix.nixosModules.sops
+            ./modules/sops.nix
             {
               networking.hostName = "swfs-cluster-1";
             }
@@ -324,6 +333,7 @@
             ./modules/common.nix
             ./hosts/swfs-cluster/configuration.nix
             sops-nix.nixosModules.sops
+            ./modules/sops.nix
             {
               networking.hostName = "swfs-cluster-2";
             }
@@ -342,6 +352,7 @@
             ./modules/common.nix
             ./hosts/swfs-cluster/configuration.nix
             sops-nix.nixosModules.sops
+            ./modules/sops.nix
             {
               networking.hostName = "swfs-cluster-3";
             }
@@ -355,6 +366,7 @@
             ./modules/common.nix
             ./hosts/bluray-extractor/configuration.nix
             sops-nix.nixosModules.sops
+            ./modules/sops.nix
             {
               networking.hostName = "bluray-extractor";
             }
