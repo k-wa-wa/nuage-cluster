@@ -82,7 +82,7 @@ class TestOpenCodeMetrics(unittest.TestCase):
                     collector.collect_opencode(path)
                     cost.assert_called_once_with(model="big-pickle", input_tokens=10,
                                                  output_tokens=23, cache_read=4, cache_creation=5,
-                                                 unpriced_models=set())
+                                                 unpriced_models=set(), usage_date=None)
                 self.assertFalse(collector.has_errors)
                 series = collector.state["counters"]
                 labels = 'agent="opencode",branch="feat/foo",model="big-pickle",phase="portal",repo="nuage-cluster",task="portal"'

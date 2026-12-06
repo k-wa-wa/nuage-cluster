@@ -2183,7 +2183,6 @@ class MetricsCollector:
                                 key = f'{labels},type="{token_type}"'
                                 token_counters[key] = token_counters.get(key, 0) + count
                         usage_date = parse_epoch_to_local_date(time_created)
-                        cost_kwargs = {"usage_date": usage_date} if usage_date is not None else {}
                         cost_counters[labels] = cost_counters.get(labels, 0.0) + self.calculate_cost_usd(
                             model=model,
                             input_tokens=counts["input"],
@@ -2191,7 +2190,7 @@ class MetricsCollector:
                             cache_read=counts["cache_read"],
                             cache_creation=counts["cache_creation"],
                             unpriced_models=unpriced_models,
-                            **cost_kwargs,
+                            usage_date=usage_date,
                         )
                         if not counted:
                             key = f'agent="opencode",branch="{branch}",phase="portal",repo="{repo}"'
