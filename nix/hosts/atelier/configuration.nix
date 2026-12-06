@@ -52,7 +52,7 @@
   '';
 
   # SSH のホスト鍵は Terraform の cloud-config (terraform/vpc/zone-dev/atelier.tf) が置く。中身は terraform/pve/hosts-secrets/host-keys.yaml の atelier。
-  # 公開鍵は .ssh/known_hosts にある。sops.age.keyFile (modules/sops.nix) と合わせて、ステップ 2-C 完了までは sops.age.sshKeyPaths も併用する。
+  # 公開鍵は .ssh/known_hosts にある。sops-nix の復号は modules/sops.nix により sops-age-key.txt のみを使う。
   services.openssh.hostKeys = [
     {
       path = "/var/lib/nix-provisioning/ssh_host_ed25519_key";
