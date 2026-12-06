@@ -13,3 +13,6 @@ configMapGenerator:
 - name: litellm-config
   files:
   - config.yaml
+- name: litellm-envoy-config
+  files:
+  - envoy.yaml

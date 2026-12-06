@@ -6,7 +6,8 @@ spec:
   ports:
   - name: http
     port: 4000
-    targetPort: 4000
+    # Envoy サイドカーが 8080 で待ち受け、SPIRE JWT-SVID 認証後に 127.0.0.1:4000 へプロキシする
+    targetPort: 8080
     protocol: TCP
   selector:
     app: litellm
