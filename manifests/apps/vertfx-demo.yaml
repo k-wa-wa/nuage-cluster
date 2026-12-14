@@ -1,0 +1,25 @@
+# vertfx リポジトリの master ブランチをデモ環境 (vertfx-demo.wpcapp.net) としてデプロイする単体 Application。
+# multi-repo-deploy.yaml は path: k8s/overlays/prod 固定かつ AVP プラグイン前提のため、
+# Secret を持たない k8s/overlays/demo を通常の Kustomize ソースとして直接同期する。
+# PR 単位の preview 環境は不要であり、master の最新イメージ・マニフェストのみを追従する。
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: vertfx-demo
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/k-wa-wa/vertfx.git
+    targetRevision: HEAD
+    path: k8s/overlays/demo
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: vertfx-demo
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
