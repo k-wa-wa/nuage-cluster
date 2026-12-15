@@ -113,6 +113,11 @@ gpt-6.2-astra:
   output: 40.00
   cache_read: 0.40
 
+gpt-6.3-astra:
+  input: 8.00
+  output: 40.00
+  cache_read: 0.40
+
 gpt-6.1-sol:
   input: 2.00
   output: 10.00
