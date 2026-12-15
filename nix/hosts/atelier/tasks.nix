@@ -176,5 +176,25 @@ in
         maxLines = 200;
       };
     };
+
+    tasks.model-watcher = {
+      soul = ./tasks/model-watcher/SOUL.md;
+      # 先頭プロバイダの枠切れで週次監視を落とさないよう null とし、models.yaml の roles.impl 順で起動する。
+      agent = null;
+      level = "standard";
+      trigger = {
+        type = "cron";
+        # issue-hunter (05:00, 最大 2 時間) と競合しないよう毎週月曜 08:00 JST に実行する。
+        schedule = "Mon 08:00";
+      };
+      # 週次実行を他作業や一時的な枠使用でスキップしないため precheck は設けない。
+      workdir = null;
+      # autopilot-run --from spec の完走を待つため 2 時間とする。
+      timeoutSec = 7200;
+      memory = {
+        file = "model-watcher/MEMORY.md";
+        maxLines = 200;
+      };
+    };
   };
 }
