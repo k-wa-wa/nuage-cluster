@@ -582,6 +582,74 @@ class TestCodexCollector(unittest.TestCase):
         self.assertAlmostEqual(costs[astra_key], 1.88, places=8)
         self.assertAlmostEqual(costs[sol_key], 0.41, places=8)
 
+    def test_gpt_6_3_astra_collection_and_cost(self):
+        ws_dir = os.path.join(self.test_dir, "workspaces", "nuage-cluster", "ws-gpt-6-3")
+        git_dir = os.path.join(ws_dir, ".git")
+        os.makedirs(git_dir, exist_ok=True)
+        with open(os.path.join(git_dir, "HEAD"), "w", encoding="utf-8") as f:
+            f.write("ref: refs/heads/feat/codex-gpt-6-3-astra\n")
+
+        codex_dir = os.path.join(self.test_dir, "codex", "sessions", "2026", "12", "15")
+        os.makedirs(codex_dir, exist_ok=True)
+        jsonl_path = os.path.join(codex_dir, "rollout-gpt-6-3.jsonl")
+
+        with open(jsonl_path, "w", encoding="utf-8") as f:
+            f.write(json.dumps({
+                "type": "session_meta",
+                "payload": {
+                    "cwd": ws_dir,
+                    "source": "exec",
+                    "originator": "codex_exec",
+                    "git": {"branch": "feat/codex-gpt-6-3-astra"},
+                },
+            }) + "\n")
+            f.write(json.dumps({
+                "type": "event_msg",
+                "payload": {
+                    "type": "thread_settings_applied",
+                    "thread_settings": {"model": "gpt-6.3-astra"},
+                },
+            }) + "\n")
+            f.write(json.dumps({
+                "type": "response_item",
+                "payload": {
+                    "type": "message",
+                    "role": "user",
+                    "content": [{"type": "input_text", "text": "あなたは自律実行の担当である。.autopilot/brief.md の仕様を実装し、テストがあれば実行して通す。"}],
+                },
+            }) + "\n")
+            f.write(json.dumps({
+                "type": "token_usage_record",
+                "payload": {
+                    "response_id": "resp-63-astra-1",
+                    "usage": {
+                        "input_tokens": 300_000,
+                        "cached_input_tokens": 200_000,
+                        "output_tokens": 25_000,
+                    },
+                },
+            }) + "\n")
+
+        collector = MetricsCollector(
+            state_file=self.state_file,
+            vm_url="http://localhost:8427",
+            dry_run=True,
+            rates_file=_repo_rates_path(),
+        )
+        with mock.patch.object(glob, "glob", side_effect=lambda p: [jsonl_path] if "codex" in p else []):
+            with mock.patch.object(collector, "warn", wraps=collector.warn) as mock_warn:
+                collector.collect_codex()
+                mock_warn.assert_not_called()
+
+        self.assertFalse(collector.has_errors)
+        tokens = collector.state["counters"]["tokens"]
+        costs = collector.state["counters"]["cost_usd"]
+        astra_key = 'agent="codex",branch="feat/codex-gpt-6-3-astra",model="gpt-6-3-astra",phase="implement",repo="nuage-cluster",task="feat/codex-gpt-6-3-astra"'
+        self.assertEqual(tokens[f'{astra_key},type="input"'], 100_000)
+        self.assertEqual(tokens[f'{astra_key},type="cache_read"'], 200_000)
+        self.assertEqual(tokens[f'{astra_key},type="output"'], 25_000)
+        self.assertAlmostEqual(costs[astra_key], 1.88, places=8)
+
 
 if __name__ == "__main__":
     unittest.main()
