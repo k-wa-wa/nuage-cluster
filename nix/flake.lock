@@ -90,11 +90,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1793533115,
-        "narHash": "sha256-knDGz8QaDv6KXkBDPsDC9mP4L1+yu+5r83WQ/BMUDKc=",
+        "lastModified": 1796354343,
+        "narHash": "sha256-8Um53KoWsbitOI/ddevfrPfAzk1L056GdQKVtp681NY=",
         "owner": "k-wa-wa",
         "repo": "nix-config",
-        "rev": "0973598fdf33afe43a70e33f1d0c6e3c387d5b62",
+        "rev": "28e0ad0ef6c4b5505ffc2f306f8a3a6542bf684f",
         "type": "github"
       },
       "original": {
