@@ -10,26 +10,32 @@
 
 ### 1. 現状把握と重複確認
 
-1. `~/ghq/github.com/k-wa-wa/nuage-cluster` の `origin/master` を最新化し（`git -C ~/ghq/github.com/k-wa-wa/nuage-cluster fetch origin master` のみ行い、`master` 本体は書き換えない）、`origin/master` 上の以下を確認する:
-   - `nix/hosts/atelier/models.yaml`
-   - `nix/hosts/atelier/rates.yaml`
-2. 以下を確認し、すでに進行中のモデル更新 PR・ワークツリー・未解決 Issue がある場合は重複して作成しない:
-   - `gh pr list -R k-wa-wa/nuage-cluster --state open`
+1. `~/ghq/github.com/k-wa-wa/nuage-cluster` の `origin/master` だけを最新化し（`master` 本体のチェックアウトは書き換えない）、`origin/master` 上の `nix/hosts/atelier/models.yaml`（コメント欄の除外方針を含む）と `nix/hosts/atelier/rates.yaml` を正として読み取る:
+   ```bash
+   git -C ~/ghq/github.com/k-wa-wa/nuage-cluster fetch origin master
+   git -C ~/ghq/github.com/k-wa-wa/nuage-cluster show origin/master:nix/hosts/atelier/models.yaml
+   git -C ~/ghq/github.com/k-wa-wa/nuage-cluster show origin/master:nix/hosts/atelier/rates.yaml
+   ```
+2. 以下を確認し、進行中の作業を把握する:
+   - `gh pr list -R k-wa-wa/nuage-cluster --state open`（必要なら `gh pr view <number> --json files,title,body` で変更対象ファイルを確認する）
    - `gh issue list -R k-wa-wa/nuage-cluster --state open`
    - `orca worktree list --json`
    - 記憶ファイル（`MEMORY.md`）
+3. 重複・競合の扱い:
+   - 同じモデルまたは同じ単価改定を扱う open PR・open Issue・Orca worktree が既にある場合は、その対象を見送る（他プロバイダや別モデルの調査・判断とは切り分けて扱う）。
+   - 異なるモデルであっても、`nix/hosts/atelier/models.yaml` または `nix/hosts/atelier/rates.yaml` を変更中の open PR が既にある場合は、マージ競合を防ぐため新規 PR / worktree の作成は見送り、検出した候補と競合相手の PR 番号を `MEMORY.md` に記録して終了する（競合 PR がマージされた翌週に改めて取り込む）。
 
 ### 2. 新モデルの調査（公式ソース・CLI 出力）
 
-OpenCode 無料モデルおよび `lm-server`（ローカルモデル）は本タスクの対象外とする。以下の 3 プロバイダを対象に調べる。
+現行モデルと採用方針（利用枠が小さいため採用しないモデル等を含む）は、手順 1 で `origin/master` から読み取った `models.yaml`（コメント欄を含む）と `rates.yaml` を正とする。OpenCode 無料モデルおよび `lm-server`（ローカルモデル）は本タスクの対象外とし、以下の 3 プロバイダを対象に調べる。
 
 - **Anthropic (`claude`)**:
-  - 公式価格ページ（`https://platform.claude.com/docs/en/about-claude/pricing`）および公式ドキュメント/リリース情報を確認し、`models.yaml` / `rates.yaml` の現行モデル（`claude-opus-5-5` / `claude-sonnet-5-5` / `claude-haiku-5-5` 等）より新しいモデルや単価改定が無いかを調べる。
+  - 公式価格ページ（`https://platform.claude.com/docs/en/about-claude/pricing`）および公式ドキュメント/リリース情報を確認し、`origin/master` の `models.yaml` / `rates.yaml` に記載された現行モデルより新しいモデルや単価改定が無いかを調べる。
 - **Google (`agy` / Gemini)**:
   - `agy models` を実行して利用可能なモデル一覧（スラッグと表示名）を確認し、公式価格ページ（`https://ai.google.dev/gemini-api/docs/pricing`）も確認する。
-  - `models.yaml` の既存方針（利用枠が小さい Argon や GPT-OSS 120B は採用しない等）を踏まえ、現行モデル以外の採用候補や単価改定が無いかを調べる。
+  - `origin/master` の `models.yaml` に記載された現行モデル・採用方針（コメント欄の除外条件を含む）を踏まえ、採用候補となる新モデルや単価改定が無いかを調べる。
 - **OpenAI (`codex`)**:
-  - 公式価格ページ（`https://developers.openai.com/api/docs/pricing` / `https://openai.com/api/pricing/`）および公式ドキュメント/リリース情報を確認し、現行モデル（`gpt-6.2-astra` / `gpt-6.2-sol` / `gpt-6-luna` 等）より新しいモデルや単価改定が無いかを調べる。
+  - 公式価格ページ（`https://developers.openai.com/api/docs/pricing` / `https://openai.com/api/pricing/`）および公式ドキュメント/リリース情報を確認し、`origin/master` の `models.yaml` / `rates.yaml` に記載された現行モデルより新しいモデルや単価改定が無いかを調べる。
 
 ### 3. CLI での実機利用可否確認（新モデル候補が見つかった場合）
 
@@ -41,9 +47,9 @@ OpenCode 無料モデルおよび `lm-server`（ローカルモデル）は本�
   ```
   `model is not supported` 等で失敗せず正常応答すれば利用可能と判断する。
 - **agy**:
-  `agy models` に該当モデルスラッグが含まれることを確認した上で、以下で疎通確認する:
+  `agy models` に該当モデルスラッグが含まれることを確認した上で、`-p` が直後の引数をプロンプトとして受け取る仕様に合わせて `--model` を先に置き、以下で疎通確認する:
   ```bash
-  agy -p --model <model> "Reply with exactly: ok"
+  agy --model <model> -p "Reply with exactly: ok"
   ```
 - **claude**:
   ```bash
@@ -53,14 +59,16 @@ OpenCode 無料モデルおよび `lm-server`（ローカルモデル）は本�
 
 ## 結果に応じた分岐
 
-### A. 新モデルも単価更新も無い場合
+### A. 新モデルも単価更新も無い場合、または既存の PR・Issue・worktree により見送る場合
 
-1. worktree・PR・Issue は一切作成しない。
-2. `MEMORY.md` に確認日・対象 3 プロバイダ・新モデルなし（変更なし）を 1〜3 行で追記して終了する。
+1. 新規の worktree・PR・Issue は一切作成しない。
+2. 該当する理由に応じて `MEMORY.md` に 1〜3 行で追記して終了する:
+   - 新モデルも単価更新も無い場合: 確認日・対象 3 プロバイダ・新モデルなし（変更なし）を記録する。
+   - 同一モデル・単価改定を扱う既存 PR / Issue / worktree、または `models.yaml` / `rates.yaml` を変更中の既存 open PR により見送った場合: 確認日・見送った対象モデル/単価改定・相手の PR / Issue 番号または worktree 名・見送り理由を記録する。
 
-### B. 新モデル（または公式単価改定）があり、利用可否と公式単価が確かめられた場合
+### B. 新モデル（または公式単価改定）があり、利用可否と公式単価が確かめられ、重複・競合も無い場合
 
-重複する open PR / worktree が無いことを再確認した上で、新規 Orca worktree を作成して `autopilot-run --from spec` に引き継ぐ。
+重複する open PR / Issue / worktree および `models.yaml` / `rates.yaml` 変更中の open PR が無いことを再確認した上で、新規 Orca worktree を作成して `autopilot-run --from spec` に引き継ぐ。
 
 1. 新しい Orca worktree を作成して `<path>` を得る:
    ```bash
