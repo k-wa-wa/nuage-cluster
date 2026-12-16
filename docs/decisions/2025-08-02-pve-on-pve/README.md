@@ -1,3 +1,7 @@
+---
+status: unverified
+---
+
 # proxmox-ve_9.0-1-auto-from-http.iso イメージの作成方法
 
 任意の Debian 上で実行

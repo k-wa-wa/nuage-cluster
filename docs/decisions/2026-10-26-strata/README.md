@@ -1,3 +1,7 @@
+---
+status: unverified
+---
+
 # Strata による Qwen3.8-Flash-Next (125B MoE) 運用構想と検証知見
 
 ## 1. 背景と目的

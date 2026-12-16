@@ -1,3 +1,7 @@
+---
+status: unverified
+---
+
 # MinIO Cluster (退役アーカイブ)
 
 ## 概要
