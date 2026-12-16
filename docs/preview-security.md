@@ -1,6 +1,6 @@
 # プレビュー環境のセキュリティ設計と多層防御
 
-公開リポジトリ（`pechka`, `bare-web-proxy`, `nuage-monitoring-stack`）の PR を自動デプロイする Argo CD Preview ApplicationSet における、外部からの不正デプロイ遮断とクラスタ保護の設計メモである。
+公開リポジトリ（`pechka`, `bare-web-proxy`, `nuage-monitoring-stack`, `vertfx`）の PR を自動デプロイする Argo CD Preview ApplicationSet における、外部からの不正デプロイ遮断とクラスタ保護の設計メモである。
 
 ## 多層防御の構成
 

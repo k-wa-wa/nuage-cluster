@@ -1,7 +1,8 @@
 # vertfx リポジトリの master ブランチをデモ環境 (vertfx-demo.wpcapp.net) としてデプロイする単体 Application。
 # multi-repo-deploy.yaml は path: k8s/overlays/prod 固定かつ AVP プラグイン前提のため、
 # Secret を持たない k8s/overlays/demo を通常の Kustomize ソースとして直接同期する。
-# PR 単位の preview 環境は不要であり、master の最新イメージ・マニフェストのみを追従する。
+# vertfx-demo は master の最新イメージ・マニフェストのみを追従する (アプリ本体の PR プレビューは設けない)。
+# PR 単位の Storybook と比較ギャラリーのプレビューは vertfx-preview-appset.yaml が担当する。
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:

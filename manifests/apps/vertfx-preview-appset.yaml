@@ -1,0 +1,77 @@
+# vertfx リポジトリの open な PR ごとに Storybook と比較ギャラリーのプレビュー環境を自動デプロイする。
+# pechka-preview-appset.yaml と同じやり方 (ArgoCDネイティブのkustomize.namespace/images/patches
+# 上書き) で実装しており、argocd-vault-plugin等のCMP設定には一切手を加えていない。
+#
+# 静的配信 (nginx) のみで Secret や DB・外部通信は持たないため、これ 1 本で完結する。
+#
+# PR が close/merge されると pullRequest generator の出力から外れ、
+# Application に付与した resources-finalizer により生成済みリソース (Namespace 含む) ごと自動で削除される。
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: vertfx-preview
+  namespace: argocd
+spec:
+  generators:
+  - pullRequest:
+      github:
+        owner: k-wa-wa
+        repo: vertfx
+        labels:
+          - preview
+        tokenRef:
+          secretName: pechka-preview-github-token
+          key: token
+      requeueAfterSeconds: 180
+  template:
+    metadata:
+      name: 'vertfx-pr-{{number}}'
+      finalizers:
+        - resources-finalizer.argocd.argoproj.io
+    spec:
+      project: preview-apps
+      source:
+        repoURL: https://github.com/k-wa-wa/vertfx.git
+        targetRevision: '{{head_sha}}'
+        path: k8s/overlays/preview
+        kustomize:
+          namespace: 'vertfx-pr-{{number}}'
+          images:
+            - 'ghcr.io/k-wa-wa/vertfx-storybook:pr-{{number}}'
+          patches:
+            - target:
+                kind: Namespace
+                name: vertfx-preview
+              patch: |-
+                - op: replace
+                  path: /metadata/name
+                  value: 'vertfx-pr-{{number}}'
+                - op: add
+                  path: /metadata/labels
+                  value:
+                    pod-security.kubernetes.io/enforce: baseline
+                    pod-security.kubernetes.io/enforce-version: latest
+                    pod-security.kubernetes.io/warn: restricted
+            - target:
+                kind: Ingress
+                name: vertfx-preview
+              patch: |-
+                - op: replace
+                  path: /spec/rules/0/host
+                  value: 'vertfx-pr-{{number}}.wpcapp.net'
+                - op: replace
+                  path: /spec/tls/0/hosts/0
+                  value: 'vertfx-pr-{{number}}.wpcapp.net'
+                - op: replace
+                  path: /spec/tls/0/secretName
+                  value: 'vertfx-pr-{{number}}-tls-secret'
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: 'vertfx-pr-{{number}}'
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+        syncOptions:
+          - CreateNamespace=true
+          - ServerSideApply=true
