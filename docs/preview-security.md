@@ -18,6 +18,7 @@
 2. **入口ラベル制御の TOCTOU・フェイルオープン・再付与**:
    - 第三者がコミットを push してから `auto-preview-label.yml` が `preview` ラベルを剥奪するまでの短い窓に ApplicationSet のポーリング（`requeueAfterSeconds: 180`）が重なった場合や、GitHub Actions の遅延・障害時はラベルが維持される（fail-open）。
    - 第三者コミットでラベルが剥奪された後、信頼された開発者がその PR に push すると `preview` ラベルが再付与されるため、引き継ぎ時は既存の全コミットを精査する。
+   - 外部フォーク由来の PR は `auto-preview-label.yml` の対象外（`head.repo.full_name == github.repository` のみ実行）であるため、手動で `preview` ラベルを付与すると後続のコミットも `{{head_sha}}` 経由で同期され、自動では剥奪されない。信頼できない PR に `preview` ラベルを手動で付けない。
 3. **プレビュー環境間の相互到達性と `pechka` シード DB・外部リソース**:
    - `CiliumClusterwideNetworkPolicy` は動的自己 Namespace 参照を持たないため、`baseline` ラベル付きプレビュー Namespace 間は相互に通信できる。他プレビュー環境から `pechka-pr-*` のローカル `postgres`（本番からのシードデータを含み、接続情報が公開リポに平文記載）へ到達できるリスクが残る。
    - また、本番 SeaweedFS S3（`10.20.1.61〜63:9000`）および本番 PostgreSQL（`10.20.1.41〜43:5432`）への TCP 到達性自体は全プレビュー環境に開かれている（本番 DB 認証情報は `pechka-preview-secret` で `pechka-pr-*` のみに配布）。
