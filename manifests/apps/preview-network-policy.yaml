@@ -1,5 +1,5 @@
 # プレビュー環境用 ネットワーク隔離ガードレール (CiliumClusterwideNetworkPolicy)。
-# 公開リポジトリ (pechka, bare-web-proxy, nuage-monitoring-stack) の PR プレビュー環境、
+# 公開リポジトリ (pechka, bare-web-proxy, nuage-monitoring-stack, vertfx) の PR プレビュー環境、
 # および恒常的検証用 Namespace (preview-isolation-test) に対し、PSA ラベル
 # (pod-security.kubernetes.io/enforce: baseline) を手がかりに自動で適用する。
 #
