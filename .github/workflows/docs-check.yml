@@ -1,0 +1,19 @@
+# docs/decisions/ と docs/operations/ の構成・命名規約・フロントマターを検証する。
+name: Docs Check
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+jobs:
+  docs-check:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Check docs structure and frontmatter
+        run: ./scripts/check-docs.sh

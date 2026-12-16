@@ -38,3 +38,6 @@ jobs:
 
       - name: Run argocd sops-replace.sh regression tests
         run: bash scripts/test-argocd-sops-cmp.sh
+
+      - name: Run check-docs.sh regression tests
+        run: bash scripts/test-check-docs.sh
