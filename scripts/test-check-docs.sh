@@ -129,7 +129,58 @@ d11=$(setup_valid_repo bad_op_name)
 echo "# No date" > "$d11/docs/operations/manual-note.md"
 assert_fail_with "$d11" "ファイル名が YYYY-MM-DD-*.md ではない"
 
-echo "=== Test 12: Actual repository passes ==="
+echo "=== Test 12: Status with inline comment passes ==="
+d12=$(setup_valid_repo inline_comment)
+cat > "$d12/docs/decisions/2026-01-01-sample/README.md" <<'EOF'
+---
+status: unverified   # proposed | accepted | rejected | superseded | unverified
+---
+
+# Sample
+EOF
+bash "$SCRIPT" --root "$d12" >/dev/null
+
+echo "=== Test 13: Quoted status and superseded-by values pass ==="
+d13=$(setup_valid_repo quoted_values)
+cat > "$d13/docs/decisions/2026-01-01-sample/README.md" <<'EOF'
+---
+status: "superseded" # 後継へ移行済み
+superseded-by: 'docs/decisions/2026-02-01-newer/README.md'
+---
+
+# Sample
+EOF
+bash "$SCRIPT" --root "$d13" >/dev/null
+
+echo "=== Test 14: Fails when status key is missing ==="
+d14=$(setup_valid_repo missing_status_key)
+cat > "$d14/docs/decisions/2026-01-01-sample/README.md" <<'EOF'
+---
+title: Sample
+---
+EOF
+assert_fail_with "$d14" "フロントマターに status が無いため"
+
+echo "=== Test 15: Fails when frontmatter closing delimiter is missing ==="
+d15=$(setup_valid_repo unclosed_fm)
+cat > "$d15/docs/decisions/2026-01-01-sample/README.md" <<'EOF'
+---
+status: unverified
+# Sample
+EOF
+assert_fail_with "$d15" "YAML フロントマターの終端（---）が見つからない"
+
+echo "=== Test 16: Fails when docs/decisions/ directory is missing ==="
+d16=$(setup_valid_repo missing_decisions_dir)
+rm -rf "$d16/docs/decisions"
+assert_fail_with "$d16" "docs/decisions/: ディレクトリが存在しない"
+
+echo "=== Test 17: Fails when docs/operations/ directory is missing ==="
+d17=$(setup_valid_repo missing_operations_dir)
+rm -rf "$d17/docs/operations"
+assert_fail_with "$d17" "docs/operations/: ディレクトリが存在しない"
+
+echo "=== Test 18: Actual repository passes ==="
 bash "$SCRIPT" --root "$REPO_ROOT"
 
 echo "All check-docs.sh tests passed!"

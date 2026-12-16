@@ -43,10 +43,12 @@ def strip_yaml_scalar(raw: str) -> str:
     val = raw.strip()
     if not val:
         return ""
-    if (val.startswith('"') and val.endswith('"') and len(val) >= 2) or (
-        val.startswith("'") and val.endswith("'") and len(val) >= 2
-    ):
-        return val[1:-1].strip()
+    m_dq = re.match(r'^"([^"]*)"(?:\s+#.*)?$', val)
+    if m_dq:
+        return m_dq.group(1).strip()
+    m_sq = re.match(r"^'([^']*)'(?:\s+#.*)?$", val)
+    if m_sq:
+        return m_sq.group(1).strip()
     val = re.sub(r"\s+#.*$", "", val).strip()
     if val.startswith("#"):
         return ""
