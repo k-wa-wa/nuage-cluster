@@ -78,7 +78,7 @@ Argo CD は `manifests/apps/*/overlays/prod` を自動検出して同名 namespa
 | [docs/architecture.md](./docs/architecture.md) | 全体構成図・ネットワーク・K8s 構成・リソース一覧 |
 | [docs/operations.md](./docs/operations.md) | 運用ガイド(セットアップ、日常作業、障害対応) |
 | [docs/secrets-management.md](./docs/secrets-management.md) | SOPS + Age によるシークレット管理方針 |
-| [docs/TROUBLESHOOTING.md](./docs/TROUBLESHOOTING.md) | トラブルシューティング |
+| [docs/troubleshooting.md](./docs/troubleshooting.md) | トラブルシューティング |
 | [docs/setup.md](./docs/setup.md) | セットアップ手順(物理ノード構築〜クラスター作成) |
 | [docs/cloud.md](./docs/cloud.md) | マルチテナント環境の要件定義 |
 | [docs/network_design.md](./docs/network_design.md) | ネットワーク詳細設計 (ASN / VNI / IPAM) |

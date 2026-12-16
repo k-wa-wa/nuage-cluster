@@ -136,7 +136,7 @@ Strata で 90〜130 tok/s が出たとする動画 ([セミガジェ「【革命
 OpenRouter の API キーを環境変数 `API_KEY` に入れるか、リポジトリルートの `.env` (git 管理外) に `API_KEY=` で書く。
 
 ```bash
-python3 -I docs/ideas/strata/api-comparison/scripts/run_all.py \
+python3 -I docs/decisions/2026-10-26-strata/api-comparison/scripts/run_all.py \
   agent,qwen/qwen3.8-flash,A1,1 \
   single,qwen/qwen3.8-27b,J1,1
 ```

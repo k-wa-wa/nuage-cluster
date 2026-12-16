@@ -76,8 +76,8 @@ Nix Flake のルートは `nix/` であるため、本ディレクトリの資�
 
 1. **資材の復元配置**:
    ```bash
-   cp docs/ideas/strata/strata.nix nix/hosts/lm-server/strata.nix
-   cp -r docs/ideas/strata/pkgs nix/hosts/lm-server/pkgs
+   cp docs/decisions/2026-10-26-strata/strata.nix nix/hosts/lm-server/strata.nix
+   cp -r docs/decisions/2026-10-26-strata/pkgs nix/hosts/lm-server/pkgs
    # Nix Flake は git 追跡対象のファイルのみ評価するため、ステージングに追加する
    git add nix/hosts/lm-server/strata.nix nix/hosts/lm-server/pkgs
    ```

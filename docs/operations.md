@@ -310,11 +310,11 @@ Orca を再起動すると、動いているエージェントのセッション
 
 - 全ロール (CP / worker / lb / pg) が 3 ノードに分散配置されているため、1 ノード停止では quorum (etcd / PVE cluster) は維持される
 - 復旧後、Talos ノードは自動で再参加する。keepalived は nopreempt のため VIP は移動したまま
-- ノードの入れ替え手順は [replace-all-node.md](./replace-all-node.md) を参照
+- ノードの入れ替え手順は [2025-09-15-replace-all-node.md](./operations/2025-09-15-replace-all-node.md) を参照
 
 ### その他の既知の問題
 
-[TROUBLESHOOTING.md](./TROUBLESHOOTING.md) を参照 (GPU パススルー、multipass 等)。
+[troubleshooting.md](./troubleshooting.md) を参照 (GPU パススルー、multipass 等)。
 
 ## 6. 定期・随時のメンテナンスタスク
 

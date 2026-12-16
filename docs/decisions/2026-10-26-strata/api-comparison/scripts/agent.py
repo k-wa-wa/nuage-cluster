@@ -4,7 +4,7 @@ from orc import chat
 from tasks import REPO
 BAN=re.compile(r"(secret|sops|kubeconfig|\.env|login-keys|\.pem|id_)", re.I)
 # 評価自体の資材 (過去の回答を含む) はモデルに読ませない
-SELF="docs/ideas/strata/api-comparison/"
+SELF="docs/decisions/2026-10-26-strata/api-comparison/"
 FILES=[f for f in subprocess.run(["git","-C",REPO,"ls-files"],capture_output=True,text=True,check=True).stdout.split("\n") if f and not BAN.search(f) and not f.startswith(SELF)]
 FSET=set(FILES)
 def list_dir(path=""):

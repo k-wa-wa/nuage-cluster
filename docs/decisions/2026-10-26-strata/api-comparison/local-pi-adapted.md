@@ -108,7 +108,7 @@ ssh lm-server 'curl -s -XPOST localhost:8080/lora-adapters -H "Content-Type: app
 課題を走らせる。引数は、比べる設定名をカンマで並べたもので、2 つ目に課題を絞ることもできる。
 
 ```bash
-python3 -I docs/ideas/strata/api-comparison/scripts/run_local.py base-think,base-nothink,pi-nothink
+python3 -I docs/decisions/2026-10-26-strata/api-comparison/scripts/run_local.py base-think,base-nothink,pi-nothink
 ```
 
 終わったら一時ユニットを止めて正規のユニットに戻し、アダプタを消す。

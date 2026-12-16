@@ -1,5 +1,5 @@
 import os
-# リポジトリのルート (このファイルは docs/ideas/strata/api-comparison/scripts/ にある)
+# リポジトリのルート (このファイルは docs/decisions/2026-10-26-strata/api-comparison/scripts/ にある)
 REPO=os.path.abspath(os.path.join(os.path.dirname(__file__), "../../../../.."))
 AGENT_Q={
 "A1":"egress-gateway と pg-cluster-2 の NixOS 自動更新 (nixos-upgrade) は、それぞれいつ走るか。どのファイルのどの設定で決まっているか。起動直後にも走るかどうかも答えよ。",
