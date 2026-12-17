@@ -302,69 +302,64 @@ describe("docs 構成・命名・フロントマター検査", () => {
 });
 
 describe("SKILL.md 内のパス実在検査", () => {
-  it("他リポジトリ・絶対パス・k8s リソース指定・CIDR・拡張子表記・生成物は対象外または許容され合格する", () => {
-    const dir = setupValidRepo("skill_valid_various");
+  it("対象外の語と参照元のスキルに付属するスクリプトは検査しない", () => {
+    const dir = setupValidRepo("skill_out_of_scope");
+    const skill = path.join(dir, ".agents", "skills", "sample");
+    fs.mkdirSync(path.join(skill, "scripts"));
+    fs.writeFileSync(path.join(skill, "scripts", "local.sh"), "");
+    fs.writeFileSync(
+      path.join(skill, "SKILL.md"),
+      [
+        ".x.y .sops.yaml ghost-dir/config.yaml ./ghost-tool ./ghost-dir/config.yaml",
+        "k8s/overlays/prod ~/ghq/github.com/k-wa-wa/pechka/nix/flake.nix ../pechka",
+        "deploy/argocd-repo-server 10.20.1.0/24 MASTER/BACKUP .tf .nix /tmp/nix/",
+        "host:nix/missing.yaml registry/app:v1 manifests/image:v2 docs/file.md:42",
+        "scripts/local.sh ./scripts/local.sh scripts/*.sh",
+      ].join("\n"),
+    );
+    assert.deepEqual(runDocsCheck(dir).errors, []);
+  });
+
+  it("実在するパスとプレースホルダ、親ディレクトリがある生成物は合格する", () => {
+    const dir = setupValidRepo("skill_valid_paths");
     fs.mkdirSync(path.join(dir, "nix", "hosts", "lb-1"), { recursive: true });
     fs.writeFileSync(path.join(dir, "nix", "flake.nix"), "{}\n");
     fs.writeFileSync(path.join(dir, "nix", "hosts", "lb-1", "secrets.yaml"), "sops: {}\n");
-
     fs.writeFileSync(
       path.join(dir, ".agents", "skills", "sample", "SKILL.md"),
       [
-        "---",
-        "name: sample",
-        "description: Valid paths check.",
-        "---",
-        "",
-        "- 実在パス: `nix/flake.nix`, `./nix#nixosConfigurations.<host>`, `nix/hosts/<name>/secrets.yaml`",
-        "- 生成物: `terraform/cloudflare/secrets.local.yaml`, `KUBECONFIG=terraform/cloudflare/kubeconfig`",
-        "- 他リポジトリ: `k8s/overlays/prod`, `k8s/`, `~/ghq/github.com/k-wa-wa/pechka/k8s/overlays/prod`, `../pechka`",
-        "- 非パス: `deploy/argocd-repo-server`, `10.20.1.0/24`, `MASTER/BACKUP`, `.tf`, `.nix`, `https://argocd.wpcapp.net`",
-        "- ホストパス: `/var/lib/nix-provisioning/sops-age-key.txt`, `<host>:/tmp/nix/`",
+        "nix/flake.nix ./nix#nixosConfigurations.<host> nix/hosts/<name>/secrets.yaml",
+        "terraform/cloudflare/secrets.local.yaml KUBECONFIG=terraform/cloudflare/kubeconfig",
       ].join("\n"),
     );
-
-    const result = runDocsCheck(dir);
-    assert.deepEqual(result.errors, []);
+    assert.deepEqual(runDocsCheck(dir).errors, []);
   });
 
-  it("実在しないリポジトリ内パスが書かれていると失敗し理由と対処法を出す", () => {
-    const dir = setupValidRepo("skill_missing_path");
-    fs.writeFileSync(
-      path.join(dir, ".agents", "skills", "sample", "SKILL.md"),
-      "# Sample\n\n`terraform/vpc/cloudflare`\n",
-    );
-    assertCheckFailsWith(dir, "記載されたパス 'terraform/vpc/cloudflare' がリポジトリ内に存在しない");
-    assertCheckFailsWith(dir, "実在するパスへ修正するか");
-  });
+  const missingPaths = [
+    ["`nix/hosts/unknown`", "nix/hosts/unknown"],
+    ["./manifests/lint.sh", "manifests/lint.sh"],
+    ["terraform/vpc/cloudflare", "terraform/vpc/cloudflare"],
+    ["bash scripts/missing.sh", "scripts/missing.sh"],
+    ["[参照](docs/missing.md#section)", "docs/missing.md"],
+    [".agents/skills/missing/SKILL.md", ".agents/skills/missing/SKILL.md"],
+    ["./nix#nixosConfigurations.<host>", "nix"],
+    ["manifests/apps/<app>/nonexistent/prod", "manifests/apps/<app>/nonexistent/prod"],
+    ["CONFIG=terraform/vpc/cloudflare/secrets.local.yaml", "terraform/vpc/cloudflare/secrets.local.yaml"],
+  ] as const;
 
-  it("未知トップディレクトリでも拡張子付きまたは ./ 始まりの存在しないパスは失敗する", () => {
-    const dir = setupValidRepo("skill_missing_unknown_root");
-    fs.writeFileSync(
-      path.join(dir, ".agents", "skills", "sample", "SKILL.md"),
-      "# Sample\n\n`ghost-dir/config.yaml` `./ghost-tool`\n",
-    );
-    assertCheckFailsWith(dir, "'ghost-dir/config.yaml'");
-    assertCheckFailsWith(dir, "'ghost-tool'");
-  });
-
-  it("プレースホルダを含むパスで実在パターンに一致しない場合は失敗する", () => {
-    const dir = setupValidRepo("skill_bad_placeholder");
-    fs.writeFileSync(
-      path.join(dir, ".agents", "skills", "sample", "SKILL.md"),
-      "# Sample\n\n`manifests/apps/<app>/nonexistent/prod`\n",
-    );
-    assertCheckFailsWith(dir, "'manifests/apps/<app>/nonexistent/prod'");
-  });
-
-  it(".gitignore 対象の生成ファイル名でも親ディレクトリが存在しない場合は失敗する", () => {
-    const dir = setupValidRepo("skill_bad_generated_parent");
-    fs.writeFileSync(
-      path.join(dir, ".agents", "skills", "sample", "SKILL.md"),
-      "# Sample\n\n`terraform/vpc/cloudflare/secrets.local.yaml`\n",
-    );
-    assertCheckFailsWith(dir, "'terraform/vpc/cloudflare/secrets.local.yaml'");
-  });
+  for (const [index, [input, expected]] of missingPaths.entries()) {
+    it(`不在の ${input} は失敗し、理由と対処法を出す`, () => {
+      const dir = setupValidRepo(`skill_missing_${index}`);
+      const skill = path.join(dir, ".agents", "skills", "sample");
+      fs.mkdirSync(path.join(skill, "scripts"));
+      fs.writeFileSync(path.join(skill, "SKILL.md"), input);
+      const { errors } = runDocsCheck(dir);
+      assert.equal(errors.length, 1);
+      assert.ok(errors[0]);
+      assert.ok(errors[0].includes(`記載されたパス '${expected}' がリポジトリ内に存在しない`));
+      assert.match(errors[0], /実在するパスへ修正するか/);
+    });
+  }
 
   it(".agents/skills/ ディレクトリが存在しないと失敗する", () => {
     const dir = setupValidRepo("missing_skills_dir");
