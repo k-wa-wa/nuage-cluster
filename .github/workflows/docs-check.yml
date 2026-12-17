@@ -1,4 +1,4 @@
-# docs/decisions/・docs/operations/・.agents/skills/ の構成・命名規約・参照パスを検証する。
+# docs/decisions/ と docs/operations/ の構成・命名規約・フロントマターを検証する。
 name: Docs Check
 
 on:

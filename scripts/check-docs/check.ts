@@ -14,15 +14,6 @@ export const ALLOWED_STATUSES = [
 const DECISION_DIR_RE = /^(\d{4}-\d{2}-\d{2})-([a-z0-9]+(?:-[a-z0-9]+)*)$/;
 const OPERATION_MD_RE = /^(\d{4}-\d{2}-\d{2})-(.+)\.md$/;
 const KV_RE = /^([A-Za-z0-9_-]+)\s*:\s*(.*)$/;
-const SKILL_PATH_RE = /^(?:nix|manifests|terraform|scripts|docs|\.agents)\//;
-
-/** .gitignore で管理されリポジトリに追跡されないローカル生成物ファイル名（親ディレクトリのみ実在を検証）。 */
-const ALLOWED_IGNORED_GENERATED_BASENAMES = new Set([
-  "kubeconfig",
-  "talosconfig",
-  "secrets.local.yaml",
-  "terraform.tfstate",
-]);
 
 /** フロントマター解析の結果。 */
 export type FrontmatterResult =
@@ -34,7 +25,6 @@ export type CheckResult = {
   readonly errors: readonly string[];
   readonly itemCount: number;
   readonly opCount: number;
-  readonly skillCount: number;
 };
 
 /** コードポイント順で文字列を比較する。 */
@@ -211,7 +201,6 @@ function collectIgnoredRelPaths(root: string): Set<string> {
         "--",
         "docs/decisions",
         "docs/operations",
-        ".agents/skills",
       ],
       {
         encoding: "utf8",
@@ -419,118 +408,15 @@ export function checkOperations(
   return { errors, opCount };
 }
 
-/** Markdown とコマンドの区切りで分け、指定の6種類のパスだけを拾う。 */
-function extractSkillRepoPaths(content: string): Set<string> {
-  const paths = new Set<string>();
-  for (const word of content.split(/[\s`"'()\[\],;、。（）「」：・|=]+/)) {
-    if (word.includes(":") || word.includes("$")) {
-      continue;
-    }
-    const token = word.replace(/^\.\//, "");
-    // ./nix#<host> は flake のディレクトリを指す。リンクの # 以降も検査に含めない。
-    if (SKILL_PATH_RE.test(token) || word.startsWith("./nix#")) {
-      paths.add(token.replace(/#.*$/, "").replace(/\/+$/, ""));
-    }
-  }
-  return paths;
-}
-
-/** 作業ツリーで実在を判定し、<app> などのプレースホルダは * と同様に照合する。 */
-function skillPathExists(root: string, relPath: string): boolean {
-  const pattern = relPath.replace(/<[^/<>]+>/g, "*");
-  if (pattern.includes("*")) {
-    return fs.globSync(pattern, { cwd: root }).length > 0;
-  }
-  // 途中の .. は通常の相対パスと同じく path.join で解決する。
-  const fullPath = path.join(root, relPath);
-  if (ALLOWED_IGNORED_GENERATED_BASENAMES.has(path.basename(fullPath))) {
-    return isDirectoryPath(path.dirname(fullPath));
-  }
-  return fs.existsSync(fullPath);
-}
-
-/** .agents/skills/ 配下の SKILL.md に記載されたパスが実在するかを検証する。 */
-export function checkSkills(
-  root: string,
-  ignoredRelPaths: ReadonlySet<string> = new Set(),
-): { readonly errors: string[]; readonly skillCount: number } {
-  const errors: string[] = [];
-  const skillsDir = path.join(root, ".agents", "skills");
-  if (!isDirectoryPath(skillsDir)) {
-    errors.push(
-      "[FAIL] .agents/skills/: ディレクトリが存在しない。" +
-        "スキルの置き場所として .agents/skills/ を作成すること",
-    );
-    return { errors, skillCount: 0 };
-  }
-
-  const entries = fs
-    .readdirSync(skillsDir, { withFileTypes: true })
-    .sort((a, b) => compareCodePoints(a.name, b.name));
-
-  let skillCount = 0;
-
-  for (const entry of entries) {
-    const relSkillDir = `.agents/skills/${entry.name}`;
-    if (ignoredRelPaths.has(relSkillDir)) {
-      continue;
-    }
-    const skillDirPath = path.join(skillsDir, entry.name);
-    if (!isDirectoryPath(skillDirPath)) {
-      continue;
-    }
-
-    const skillMdRel = `${relSkillDir}/SKILL.md`;
-    if (ignoredRelPaths.has(skillMdRel)) {
-      continue;
-    }
-    const skillMdPath = path.join(skillDirPath, "SKILL.md");
-    if (!isFilePath(skillMdPath)) {
-      continue;
-    }
-
-    skillCount += 1;
-    const buf = fs.readFileSync(skillMdPath);
-    const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
-    let content: string;
-    try {
-      content = decoder.decode(buf);
-    } catch {
-      errors.push(
-        `[FAIL] ${skillMdRel}: UTF-8 として読み取れないため検証できない。UTF-8 で保存すること`,
-      );
-      continue;
-    }
-
-    for (const relPath of extractSkillRepoPaths(content)) {
-      // scripts/ は参照元のスキルに同じパスがある場合だけ付属スクリプトとして扱う。
-      if (relPath.startsWith("scripts/") && skillPathExists(skillDirPath, relPath)) {
-        continue;
-      }
-      if (!skillPathExists(root, relPath)) {
-        errors.push(
-          `[FAIL] ${skillMdRel}: 記載されたパス '${relPath}' がリポジトリ内に存在しないため、` +
-            "エージェントが誤ったファイルやディレクトリを参照する。" +
-            "実在するパスへ修正するか、他リポジトリのパスであれば '~/ghq/github.com/k-wa-wa/<repo>/...' または 'k8s/...' 形式で記載すること",
-        );
-      }
-    }
-  }
-
-  return { errors, skillCount };
-}
-
 /** 指定したリポジトリルートに対してすべての文書検査を実行する。 */
 export function runDocsCheck(root: string): CheckResult {
   const resolvedRoot = path.resolve(root);
   const ignoredRelPaths = collectIgnoredRelPaths(resolvedRoot);
   const dec = checkDecisions(resolvedRoot, ignoredRelPaths);
   const op = checkOperations(resolvedRoot, ignoredRelPaths);
-  const skills = checkSkills(resolvedRoot, ignoredRelPaths);
   return {
-    errors: [...dec.errors, ...op.errors, ...skills.errors],
+    errors: [...dec.errors, ...op.errors],
     itemCount: dec.itemCount,
     opCount: op.opCount,
-    skillCount: skills.skillCount,
   };
 }

@@ -32,11 +32,6 @@ function setupValidRepo(name: string): string {
     recursive: true,
   });
   fs.mkdirSync(path.join(dir, "docs", "operations"), { recursive: true });
-  fs.mkdirSync(path.join(dir, ".agents", "skills", "sample"), { recursive: true });
-  fs.mkdirSync(path.join(dir, "manifests", "apps", "app-a", "overlays", "prod"), {
-    recursive: true,
-  });
-  fs.mkdirSync(path.join(dir, "terraform", "cloudflare"), { recursive: true });
 
   fs.writeFileSync(path.join(dir, "docs", "decisions", "README.md"), "# 検討の記録\n");
   fs.writeFileSync(
@@ -47,11 +42,6 @@ function setupValidRepo(name: string): string {
   fs.writeFileSync(
     path.join(dir, "docs", "operations", "2026-01-01-sample-op.md"),
     "# Sample Operation\n",
-  );
-  fs.writeFileSync(path.join(dir, ".sops.yaml"), "keys: []\n");
-  fs.writeFileSync(
-    path.join(dir, ".agents", "skills", "sample", "SKILL.md"),
-    "---\nname: sample\ndescription: Sample skill.\n---\n\n# Sample\n\n- `.sops.yaml`\n- `manifests/apps/<app>/overlays/prod`\n",
   );
   return dir;
 }
@@ -76,7 +66,6 @@ describe("docs 構成・命名・フロントマター検査", () => {
     assert.deepEqual(result.errors, []);
     assert.equal(result.itemCount, 1);
     assert.equal(result.opCount, 1);
-    assert.equal(result.skillCount, 1);
   });
 
   it("status が superseded で superseded-by がある場合は合格する", () => {
@@ -278,10 +267,7 @@ describe("docs 構成・命名・フロントマター検査", () => {
       encoding: "utf8",
     });
     assert.equal(proc.status, 0, `stderr:\n${proc.stderr}`);
-    assert.match(
-      proc.stdout,
-      /^docs の検査に合格した（検討項目 \d+ 件、運用記録 \d+ 件、スキル \d+ 件を検証）。\n$/,
-    );
+    assert.match(proc.stdout, /^docs の検査に合格した（検討項目 \d+ 件、運用記録 \d+ 件を検証）。\n$/);
     assert.equal(proc.stderr, "");
   });
 
@@ -296,83 +282,7 @@ describe("docs 構成・命名・フロントマター検査", () => {
     assert.match(proc.stderr, /\[FAIL\] docs\/decisions\/stray\.md:/);
     assert.match(
       proc.stderr,
-      /docs の検査に失敗した（エラー 1 件、検討項目 1 件、運用記録 1 件、スキル 1 件を検証）。\n$/,
+      /docs の検査に失敗した（エラー 1 件、検討項目 1 件、運用記録 1 件を検証）。\n$/,
     );
-  });
-});
-
-describe("SKILL.md 内のパス実在検査", () => {
-  it("対象外の語と参照元のスキルに付属するスクリプトは検査しない", () => {
-    const dir = setupValidRepo("skill_out_of_scope");
-    const skill = path.join(dir, ".agents", "skills", "sample");
-    fs.mkdirSync(path.join(skill, "scripts"));
-    fs.writeFileSync(path.join(skill, "scripts", "local.sh"), "");
-    fs.writeFileSync(
-      path.join(skill, "SKILL.md"),
-      [
-        ".x.y .sops.yaml ghost-dir/config.yaml ./ghost-tool ./ghost-dir/config.yaml",
-        "k8s/overlays/prod ~/ghq/github.com/k-wa-wa/pechka/nix/flake.nix ../pechka",
-        "deploy/argocd-repo-server 10.20.1.0/24 MASTER/BACKUP .tf .nix /tmp/nix/",
-        "host:nix/missing.yaml registry/app:v1 manifests/image:v2 docs/file.md:42",
-        "scripts/local.sh ./scripts/local.sh scripts/*.sh",
-      ].join("\n"),
-    );
-    assert.deepEqual(runDocsCheck(dir).errors, []);
-  });
-
-  it("実在するパスとプレースホルダ、親ディレクトリがある生成物は合格する", () => {
-    const dir = setupValidRepo("skill_valid_paths");
-    fs.mkdirSync(path.join(dir, "nix", "hosts", "lb-1"), { recursive: true });
-    fs.writeFileSync(path.join(dir, "nix", "flake.nix"), "{}\n");
-    fs.writeFileSync(path.join(dir, "nix", "hosts", "lb-1", "secrets.yaml"), "sops: {}\n");
-    fs.writeFileSync(
-      path.join(dir, ".agents", "skills", "sample", "SKILL.md"),
-      [
-        "nix/flake.nix ./nix#nixosConfigurations.<host> nix/hosts/<name>/secrets.yaml",
-        "terraform/cloudflare/secrets.local.yaml KUBECONFIG=terraform/cloudflare/kubeconfig",
-      ].join("\n"),
-    );
-    assert.deepEqual(runDocsCheck(dir).errors, []);
-  });
-
-  const missingPaths = [
-    ["`nix/hosts/unknown`", "nix/hosts/unknown"],
-    ["./manifests/lint.sh", "manifests/lint.sh"],
-    ["terraform/vpc/cloudflare", "terraform/vpc/cloudflare"],
-    ["bash scripts/missing.sh", "scripts/missing.sh"],
-    ["[参照](docs/missing.md#section)", "docs/missing.md"],
-    [".agents/skills/missing/SKILL.md", ".agents/skills/missing/SKILL.md"],
-    ["./nix#nixosConfigurations.<host>", "nix"],
-    ["manifests/apps/<app>/nonexistent/prod", "manifests/apps/<app>/nonexistent/prod"],
-    ["CONFIG=terraform/vpc/cloudflare/secrets.local.yaml", "terraform/vpc/cloudflare/secrets.local.yaml"],
-  ] as const;
-
-  for (const [index, [input, expected]] of missingPaths.entries()) {
-    it(`不在の ${input} は失敗し、理由と対処法を出す`, () => {
-      const dir = setupValidRepo(`skill_missing_${index}`);
-      const skill = path.join(dir, ".agents", "skills", "sample");
-      fs.mkdirSync(path.join(skill, "scripts"));
-      fs.writeFileSync(path.join(skill, "SKILL.md"), input);
-      const { errors } = runDocsCheck(dir);
-      assert.equal(errors.length, 1);
-      assert.ok(errors[0]);
-      assert.ok(errors[0].includes(`記載されたパス '${expected}' がリポジトリ内に存在しない`));
-      assert.match(errors[0], /実在するパスへ修正するか/);
-    });
-  }
-
-  it(".agents/skills/ ディレクトリが存在しないと失敗する", () => {
-    const dir = setupValidRepo("missing_skills_dir");
-    fs.rmSync(path.join(dir, ".agents", "skills"), { recursive: true, force: true });
-    assertCheckFailsWith(dir, ".agents/skills/: ディレクトリが存在しない");
-  });
-
-  it("UTF-8 として不正なバイト列を含む SKILL.md は失敗する", () => {
-    const dir = setupValidRepo("skill_invalid_utf8");
-    fs.writeFileSync(
-      path.join(dir, ".agents", "skills", "sample", "SKILL.md"),
-      Buffer.from([0x23, 0x20, 0xff, 0xfe, 0x0a]),
-    );
-    assertCheckFailsWith(dir, "UTF-8 として読み取れないため検証できない");
   });
 });
