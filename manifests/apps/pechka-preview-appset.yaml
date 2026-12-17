@@ -1,5 +1,5 @@
 # pechka リポジトリの open な PR ごとに preview 環境を自動デプロイする。
-# docs/ideas/nash/nash-preview.yaml と同じやり方 (ArgoCDネイティブのkustomize.namespace/images/patches
+# docs/decisions/2025-10-11-nash/nash-preview.yaml と同じやり方 (ArgoCDネイティブのkustomize.namespace/images/patches
 # 上書き) で実装しており、argocd-vault-plugin等のCMP設定には一切手を加えていない。
 #
 # api/frontend/nginx に加え、postgres/mongodb/elasticsearch/benthos は preview 専用の

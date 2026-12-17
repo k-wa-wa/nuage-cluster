@@ -1,0 +1,35 @@
+# docs/decisions/ と docs/operations/ の構成・命名規約・フロントマターを検証する。
+name: Docs Check
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+jobs:
+  docs-check:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: "npm"
+          cache-dependency-path: "scripts/check-docs/package-lock.json"
+
+      - name: Install dependencies
+        run: npm --prefix scripts/check-docs ci
+
+      - name: Typecheck check-docs
+        run: npm --prefix scripts/check-docs run typecheck
+
+      - name: Run check-docs tests
+        run: npm --prefix scripts/check-docs test
+
+      - name: Check docs structure and frontmatter
+        run: node scripts/check-docs/main.ts

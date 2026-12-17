@@ -49,7 +49,7 @@
 - [x] ~~**k8s の PV バックアップ (Velero)**~~ (実施しない)
   - クラスター内は揮発とし、永続データは外部 (NFS/SeaweedFS (S3)/PostgreSQL) に配置する方針で割り切り、実施しない。
 - [ ] **障害訓練 (Chaos Day) の定例化**
-  - replace-all-node.md はあるので、「ノード 1 台電源断」「lb VIP フェイルオーバー」「Argo CD 全消し → apply-apps.sh 再実行」等を年数回実施して手順の腐敗を防ぐ
+  - 2025-09-15-replace-all-node.md はあるので、「ノード 1 台電源断」「lb VIP フェイルオーバー」「Argo CD 全消し → apply-apps.sh 再実行」等を年数回実施して手順の腐敗を防ぐ
 
 ## 2. CI / 自動化 (優先度: 高)
 
@@ -149,7 +149,7 @@
   - nix-images のビルドや CI (2 章) を自宅で回せる。Terragrunt の plan だけ CI で実行 → 結果を PR コメント、まで行くと「手動 push 型」の①層が半自動化される
 - [ ] **リージョン追加 + Cilium ClusterMesh**
   - Tailscale で別拠点 (実家・VPS 等) と繋ぎ、第 2 クラスター or リモートノードを ClusterMesh で接続。EVPN over Tailscale の検証も兼ねられる
-- [ ] **自宅 IoT メトリクスの取り込み (ideas/ble-metrics.yaml)**
+- [ ] **自宅 IoT メトリクスの取り込み (docs/decisions/2026-03-22-ble-metrics/ble-metrics.yaml)**
   - BLE 温湿度計 → Prometheus → Grafana。監視スタック整備 (3 章) のついでに載せると生活に還元される
 - [x] **Keel によるコンテナイメージ自動更新の運用**
   - `manifests/apps/keel` により PR プレビュー環境等のイメージ自動更新を安定稼働中。本番 GitOps (Argo CD) との住み分けを確立
