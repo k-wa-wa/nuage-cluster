@@ -41,5 +41,5 @@ kubectl -n argocd logs deploy/argocd-repo-server -c argocd-vault-plugin-kustomiz
 ```
 
 - **Terraform 復号失敗時**: `terraform/secrets.yaml`（または `terraform/truenas/secrets.yaml`）に対象キーが存在するか、`scripts/check-sops.sh` で `.sops.yaml` と暗号化状態に問題がないかを確認する
-- **NixOS 復号失敗時**: `/var/lib/nix-provisioning/sops-age-key.txt` が無ければ PVE ホスト側の `/var/lib/pve/<host>/sops-age-key.txt` と `terraform/pve/hosts-secrets/main.tf` の適用状況（VM は cloud-config）を確認する。`.sops.yaml` の対象ホスト鍵とも照合する
+- **NixOS 復号失敗時**: ホストに `/var/lib/nix-provisioning/sops-age-key.txt` が無ければ、上の鍵配布の terraform（LXC は `terraform/pve/hosts-secrets`）の適用をユーザーに依頼する
 - **Kubernetes 復号失敗時**: `sops-age-key` Secret が無ければ `scripts/apply-apps.sh` の手順で再登録する。プレースホルダー構文 `<path:...#...>` の仕様は `manifests/bootstrap/argocd/sops-replace.sh` を確認する
