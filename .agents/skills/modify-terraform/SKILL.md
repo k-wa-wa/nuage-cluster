@@ -5,32 +5,15 @@ description: Reference of directories, commands, and pitfalls for changing Terra
 
 # Terraform 資材の変更
 
-Terraform / Terragrunt 資材を変更する際に使う手段・場所・注意点のカタログ。
+## 正のファイル
 
-## ディレクトリ対応表
+- `terraform/root.hcl`: 共通の provider・SOPS 復号・ローカル state 設定
+- `terraform/truenas/terragrunt.hcl`: TrueNAS 独自の provider・SOPS 復号設定（`terraform/truenas/secrets.yaml`）
+- `terraform/cloudflare/terragrunt.hcl`: Cloudflare 独自設定（SOPS 不使用、`terraform/cloudflare/secrets.local.yaml` を使用。手順は `terraform/cloudflare/README.md`）
+- `terraform/pve/hosts-secrets/main.tf`: PVE ホストへの LXC 向けファイル配置（`ssh_host_ed25519_key`, `sops-age-key.txt`, `access-tokens-env`）
+- `terraform/vpc/modules/nix-lxc/main.tf`: NixOS LXC 共通モジュール
 
-| ディレクトリ | 管理対象 |
-| :-- | :-- |
-| `terraform/pve/hosts` | 物理ノードのブリッジ・VLAN・SDN Fabric (OSPF) |
-| `terraform/pve/vm` | 旧セグメントの VM (oc1-omada) |
-| `terraform/pve/hosts-secrets` | PVE ホストの `/var/lib/pve/<host>/` に LXC 向けシークレットファイル (ssh_host_ed25519_key, access-tokens-env) を配置 |
-| `terraform/pbs` | Proxmox Backup Server (データストア等) |
-| `terraform/vpc/cloudflare` | Cloudflare Tunnel・Zero Trust ポリシー |
-| `terraform/vpc/zone-dev` | dev-server VM |
-| `terraform/vpc/zone-private` | EVPN zone: private + prvmain VNet |
-| `terraform/vpc/zone-private-k8s` | Talos クラスター・lb-1/2/3・egress-gateway・bluray-extractor 等 |
-| `terraform/vpc/zone-private-persistent` | PostgreSQL LXC (pg-1/2/3) |
-| `terraform/vpc/zone-private-persistent-fs` | S3 互換ストレージ (SeaweedFS) LXC (swfs-cluster-1/2/3) |
-| `terraform/vpc/modules` | 共通モジュール (`k8s-cluster`, `lxc`, `nix-lxc`) |
-| `terraform/truenas` | TrueNAS 設定 |
-
-## 仕組み
-
-- 各ゾーンの `terragrunt.hcl` は `find_in_parent_folders("root.hcl")` で `terraform/root.hcl` を include する
-- `root.hcl` が `terraform/secrets.yaml` (SOPS) を復号して provider 設定 (`provider.tf`) を自動生成する。provider のバージョンも `root.hcl` で管理している
-- state はローカル (`terraform.tfstate`)。リモートバックエンド未導入のため、state ファイルを壊す操作は厳禁
-
-## よく使うコマンド
+## 検証・確認コマンド
 
 ```bash
 export PATH=$HOME/.nix-profile/bin:$PATH
@@ -38,23 +21,20 @@ export PATH=$HOME/.nix-profile/bin:$PATH
 # 差分確認
 terragrunt --working-dir terraform/vpc/<zone> plan
 
-# フォーマット・静的検証一式 (tflint + validate をダミーシークレットで実行)
+# フォーマット・静的検証一式 (hcl format + tflint + validate をダミーシークレットで実行)
 bash scripts/validate-tf.sh
 terragrunt hcl format
-
-# AI が実行してよいのはここまで
 ```
 
-適用 (`apply`) は AGENTS.md のルールによりユーザーが実行する。plan 結果を添えて依頼する。
-
-## IP アドレスの決め方・確認手段
+## IP アドレスの決め方
 
 - 割当済み IP は対象ゾーンの `.tf` ファイルを grep して重複がないか確認する
-- SSH 接続用のホスト名 ↔ IP の対応は `.ssh/ssh_config` が正 (詳細は AGENTS.md)
 - 新規ホストを作ったら `.ssh/ssh_config` にも `Host` を追記する
 
 ## 注意点・既知の罠
 
-- BGP EVPN Controller は Terraform 管理外。Proxmox GUI (Datacenter > SDN > Controllers) で手動管理
-- LXC への SSH 公開鍵は `trimspace` 済みの `public_key_openssh` を渡す (`public_key_pem` ではない)
-- NixOS LXC のシークレットファイル (sops-nix の Age 鍵・GitHub トークン) は `terraform/pve/hosts-secrets` が PVE ホストに配置し、`nix-lxc` モジュールが LXC 内の `/var/lib/nix-provisioning` に mount する。鍵関連の変更は [[sops-secrets]] を参照
+- state はローカル管理（`terraform/root.hcl` 参照）でリモートバックエンド未導入のため、state ファイルを壊す操作は厳禁
+- BGP EVPN Controller は Terraform 管理外。Proxmox GUI (Datacenter > SDN > Controllers) で手動管理する
+- LXC への SSH 公開鍵は `trimspace` 済みの `public_key_openssh` を渡す（`public_key_pem` ではない）
+- NixOS LXC のプロビジョニングファイル（`ssh_host_ed25519_key`・`sops-age-key.txt`・`access-tokens-env`）は `terraform/pve/hosts-secrets/main.tf` が PVE ホストに配置し、`terraform/vpc/modules/nix-lxc/main.tf` が `/var/lib/nix-provisioning` に mount する（VM は cloud-config）。鍵関連の変更は [[sops-secrets]] を参照
+- `terraform/cloudflare` は `terraform/root.hcl` を使わず、`terraform/cloudflare/secrets.local.yaml`（雛形は `terraform/cloudflare/secrets.local.yaml.example`）で認証する
