@@ -1,0 +1,3 @@
+# 秘密鍵をコミットしないため。作り方は kustomization.yaml のコメントを見る
+id_ed25519
+id_ed25519.pub
