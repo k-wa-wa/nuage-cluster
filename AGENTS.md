@@ -89,4 +89,4 @@ ssh <host> 'sudo systemctl start nixos-upgrade; journalctl -u nixos-upgrade -n 2
 - **Proxmox ホストでのコマンド実行の禁止**:
   特別な指示がない限り、Proxmox ホスト（nuc-1, nuc-2, dm-1, server-1, server-2）上でコマンド実行しないこと。また指示があったときにも、更新を伴う可能性のある操作は行わず、ユーザーに実行を求めること。
 
-- **検討記録の配置と検査**: 検討の記録は `docs/decisions/`。形は `./scripts/check-docs.sh` で確かめる。
+- **検討記録の配置と検査**: 検討の記録は `docs/decisions/`。形は `node scripts/check-docs/main.ts` で確かめる（型検査・テストは `npm --prefix scripts/check-docs run typecheck && npm --prefix scripts/check-docs test`）。

@@ -1,0 +1,15 @@
+{
+  "name": "check-docs",
+  "private": true,
+  "type": "module",
+  "description": "docs/decisions/ と docs/operations/ の構成・命名規約・フロントマターを検証するスクリプト",
+  "scripts": {
+    "check": "node main.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test *.test.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^7.0.2"
+  }
+}

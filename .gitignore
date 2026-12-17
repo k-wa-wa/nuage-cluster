@@ -16,3 +16,4 @@ ssh_key.pem
 
 __pycache__/
 *.pyc
+node_modules/
