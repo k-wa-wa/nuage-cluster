@@ -14,6 +14,61 @@ export const ALLOWED_STATUSES = [
 const DECISION_DIR_RE = /^(\d{4}-\d{2}-\d{2})-([a-z0-9]+(?:-[a-z0-9]+)*)$/;
 const OPERATION_MD_RE = /^(\d{4}-\d{2}-\d{2})-(.+)\.md$/;
 const KV_RE = /^([A-Za-z0-9_-]+)\s*:\s*(.*)$/;
+const CIDR_OR_RATIO_RE = /^\d+(?:\.\d+){0,3}\/\d+$/;
+const PLACEHOLDER_SEGMENT_RE = /<[^>]+>|\*/;
+
+/** 他リポジトリのパスとして検査対象外にする先頭ディレクトリ。 */
+const EXTERNAL_REPO_TOP_DIRS = new Set(["k8s"]);
+
+/** .gitignore で管理されリポジトリに追跡されないローカル生成物ファイル名（親ディレクトリのみ実在を検証）。 */
+const ALLOWED_IGNORED_GENERATED_BASENAMES = new Set([
+  "kubeconfig",
+  "talosconfig",
+  "secrets.local.yaml",
+  "terraform.tfstate",
+]);
+
+/** "/" を含まないドット始まりトークンのうち、拡張子名ではなくルート設定ファイルとして検査する一覧。 */
+const KNOWN_ROOT_DOTFILES = new Set([".gitignore", ".sops.yaml", ".yamllint"]);
+
+/** kubectl 等のリソース指定（<kind>/<name>）として検査対象外にする種別名。 */
+const K8S_RESOURCE_KINDS = new Set([
+  "app",
+  "application",
+  "cj",
+  "cm",
+  "configmap",
+  "crd",
+  "cronjob",
+  "deploy",
+  "deployment",
+  "ds",
+  "daemonset",
+  "endpointslice",
+  "endpoints",
+  "ep",
+  "ing",
+  "ingress",
+  "job",
+  "namespace",
+  "node",
+  "ns",
+  "pod",
+  "pv",
+  "pvc",
+  "replicaset",
+  "rs",
+  "sa",
+  "secret",
+  "service",
+  "serviceaccount",
+  "statefulset",
+  "sts",
+  "svc",
+]);
+
+/** ホスト・レジストリ名として URL スキーム無しでも除外する先頭セグメント接尾辞。 */
+const DOMAIN_TLDS = [".com", ".net", ".org", ".io", ".dev", ".jp", ".local"];
 
 /** フロントマター解析の結果。 */
 export type FrontmatterResult =
@@ -25,6 +80,7 @@ export type CheckResult = {
   readonly errors: readonly string[];
   readonly itemCount: number;
   readonly opCount: number;
+  readonly skillCount: number;
 };
 
 /** コードポイント順で文字列を比較する。 */
@@ -201,6 +257,7 @@ function collectIgnoredRelPaths(root: string): Set<string> {
         "--",
         "docs/decisions",
         "docs/operations",
+        ".agents/skills",
       ],
       {
         encoding: "utf8",
@@ -408,15 +465,336 @@ export function checkOperations(
   return { errors, opCount };
 }
 
+/** リポジトリルート直下のディレクトリ名一覧を収集する。 */
+function collectRootTopDirs(root: string): ReadonlySet<string> {
+  const dirs = new Set<string>();
+  try {
+    for (const entry of fs.readdirSync(root, { withFileTypes: true })) {
+      if (isDirectoryPath(path.join(root, entry.name))) {
+        dirs.add(entry.name);
+      }
+    }
+  } catch {
+    // 読み取れない場合は空集合として扱う
+  }
+  return dirs;
+}
+
+/** 文字列から先頭・末尾の記号類を剥がし、パス候補の配列に分解する。 */
+function splitRawTokens(content: string): string[] {
+  const out: string[] = [];
+  const pieces = content.split(/[\s`"'()\[\],;、。（）「」：・|]+/);
+  for (const piece of pieces) {
+    if (piece.length === 0) {
+      continue;
+    }
+    if (piece.includes("=")) {
+      for (const sub of piece.split("=")) {
+        if (sub.length > 0) {
+          out.push(sub);
+        }
+      }
+    } else {
+      out.push(piece);
+    }
+  }
+  return out;
+}
+
+/** 単一トークンを nuage-cluster 内の相対パス候補へ正規化する。対象外なら null を返す。 */
+function normalizeRepoPathCandidate(
+  rawToken: string,
+  rootTopDirs: ReadonlySet<string>,
+): string | null {
+  const trimmed = rawToken.replace(/[.:?!]+$/, "");
+  if (trimmed.length === 0) {
+    return null;
+  }
+
+  // URL・絶対パス・ホーム・親ディレクトリ・シェル変数・オプション・プレースホルダ始まりは対象外
+  if (
+    trimmed.includes("://") ||
+    trimmed.includes("$") ||
+    trimmed.startsWith("/") ||
+    trimmed.startsWith("~") ||
+    trimmed.startsWith("..") ||
+    trimmed.startsWith("-") ||
+    trimmed.startsWith("<")
+  ) {
+    return null;
+  }
+
+  const hadDotSlash = trimmed.startsWith("./");
+  let candidate = hadDotSlash ? trimmed.slice(2) : trimmed;
+  if (candidate.length === 0) {
+    return null;
+  }
+
+  // flake フラグメントや行番号リンク (#...) を落とす
+  const hashIdx = candidate.indexOf("#");
+  if (hashIdx >= 0) {
+    candidate = candidate.slice(0, hashIdx);
+    if (candidate.length === 0) {
+      return null;
+    }
+  }
+
+  // 末尾の "/" を落として正規化する
+  candidate = candidate.replace(/\/+$/, "");
+  if (candidate.length === 0) {
+    return null;
+  }
+
+  // "/" を含まない場合: ./ 付きか、ルート直下の既知ドットファイル（.sops.yaml 等）のみ対象にする
+  if (!candidate.includes("/")) {
+    if (hadDotSlash && !candidate.startsWith("<")) {
+      return candidate;
+    }
+    if (KNOWN_ROOT_DOTFILES.has(candidate)) {
+      return candidate;
+    }
+    if (candidate.startsWith(".") && candidate.slice(1).includes(".")) {
+      return candidate;
+    }
+    return null;
+  }
+
+  // CIDR・分数（例: 10.20.1.0/24, 1/3）は対象外
+  if (CIDR_OR_RATIO_RE.test(candidate)) {
+    return null;
+  }
+
+  const segments = candidate.split("/");
+  if (segments.some((seg) => seg.length === 0)) {
+    return null;
+  }
+
+  const firstSeg = segments[0] ?? "";
+  const lastSeg = segments[segments.length - 1] ?? "";
+
+  // 他リポジトリのパス（k8s/... 等）は対象外
+  if (EXTERNAL_REPO_TOP_DIRS.has(firstSeg)) {
+    return null;
+  }
+
+  // ドメイン・レジストリ始まり（github.com/..., ghcr.io/... 等）は対象外
+  const lowerFirst = firstSeg.toLowerCase();
+  if (
+    !rootTopDirs.has(firstSeg) &&
+    DOMAIN_TLDS.some((tld) => lowerFirst.endsWith(tld))
+  ) {
+    return null;
+  }
+
+  // kubectl のリソース指定（deploy/argocd-repo-server 等）は対象外
+  if (
+    segments.length === 2 &&
+    !rootTopDirs.has(firstSeg) &&
+    K8S_RESOURCE_KINDS.has(firstSeg)
+  ) {
+    return null;
+  }
+
+  // 既知トップディレクトリ始まり、./ 始まり、ドットディレクトリ始まり、または拡張子付きのみパスとみなす
+  const hasExtension = /\.[a-z0-9]{1,8}$/i.test(lastSeg);
+  const startsWithKnownRoot = rootTopDirs.has(firstSeg);
+  const startsWithDotDir = firstSeg.startsWith(".") && firstSeg.length > 1;
+  if (!startsWithKnownRoot && !hadDotSlash && !startsWithDotDir && !hasExtension) {
+    return null;
+  }
+
+  return candidate;
+}
+
+/** SKILL.md 本文から nuage-cluster 内の相対パス候補を重複なく抽出する。 */
+export function extractSkillRepoPaths(
+  content: string,
+  rootTopDirs: ReadonlySet<string> = new Set(),
+): string[] {
+  const seen = new Set<string>();
+  const results: string[] = [];
+  for (const raw of splitRawTokens(content)) {
+    const normalized = normalizeRepoPathCandidate(raw, rootTopDirs);
+    if (normalized !== null && !seen.has(normalized)) {
+      seen.add(normalized);
+      results.push(normalized);
+    }
+  }
+  return results;
+}
+
+/** プレースホルダ（<...> / *）を含むセグメント配列が実在パスに一致するか再帰探索する。 */
+function matchSegmentedPath(
+  currentDir: string,
+  segments: readonly string[],
+  index: number,
+): boolean {
+  const seg = segments[index];
+  if (seg === undefined) {
+    return true;
+  }
+  const isLast = index === segments.length - 1;
+
+  if (!PLACEHOLDER_SEGMENT_RE.test(seg)) {
+    const nextPath = path.join(currentDir, seg);
+    if (isLast) {
+      return fs.existsSync(nextPath);
+    }
+    if (!isDirectoryPath(nextPath)) {
+      return false;
+    }
+    return matchSegmentedPath(nextPath, segments, index + 1);
+  }
+
+  // <...> や * を [^/]+ に変換して現在ディレクトリ配下と照合する
+  let pattern = "^";
+  let cursor = 0;
+  const tokenRe = /<[^>]+>|\*/g;
+  for (const m of seg.matchAll(tokenRe)) {
+    const matchIdx = m.index ?? 0;
+    const literal = seg.slice(cursor, matchIdx);
+    pattern += literal.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    pattern += "[^/]+";
+    cursor = matchIdx + m[0].length;
+  }
+  pattern += seg.slice(cursor).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  pattern += "$";
+  const segRe = new RegExp(pattern);
+
+  let entries: fs.Dirent[];
+  try {
+    entries = fs.readdirSync(currentDir, { withFileTypes: true });
+  } catch {
+    return false;
+  }
+
+  for (const entry of entries) {
+    if (entry.name === ".git" || entry.name === "node_modules" || entry.name === ".terragrunt-cache") {
+      continue;
+    }
+    if (!segRe.test(entry.name)) {
+      continue;
+    }
+    const nextPath = path.join(currentDir, entry.name);
+    if (isLast) {
+      if (fs.existsSync(nextPath)) {
+        return true;
+      }
+      continue;
+    }
+    if (isDirectoryPath(nextPath) && matchSegmentedPath(nextPath, segments, index + 1)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** SKILL.md 内のパス候補がリポジトリ内に実在するかを検証する。 */
+export function skillPathExists(root: string, relPosix: string): boolean {
+  const segments = relPosix.split("/").filter((seg) => seg.length > 0);
+  if (segments.length === 0) {
+    return false;
+  }
+
+  const hasPlaceholder = segments.some((seg) => PLACEHOLDER_SEGMENT_RE.test(seg));
+  if (!hasPlaceholder) {
+    const fullPath = path.join(root, ...segments);
+    if (fs.existsSync(fullPath)) {
+      return true;
+    }
+    // .gitignore 対象のローカル生成物は親ディレクトリが実在すれば許容する
+    const lastSeg = segments[segments.length - 1] ?? "";
+    if (ALLOWED_IGNORED_GENERATED_BASENAMES.has(lastSeg)) {
+      const parentDir =
+        segments.length === 1 ? root : path.join(root, ...segments.slice(0, -1));
+      return isDirectoryPath(parentDir);
+    }
+    return false;
+  }
+
+  return matchSegmentedPath(root, segments, 0);
+}
+
+/** .agents/skills/ 配下の SKILL.md に記載されたパスが実在するかを検証する。 */
+export function checkSkills(
+  root: string,
+  ignoredRelPaths: ReadonlySet<string> = new Set(),
+): { readonly errors: string[]; readonly skillCount: number } {
+  const errors: string[] = [];
+  const skillsDir = path.join(root, ".agents", "skills");
+  if (!isDirectoryPath(skillsDir)) {
+    errors.push(
+      "[FAIL] .agents/skills/: ディレクトリが存在しない。" +
+        "スキルの置き場所として .agents/skills/ を作成すること",
+    );
+    return { errors, skillCount: 0 };
+  }
+
+  const rootTopDirs = collectRootTopDirs(root);
+  const entries = fs
+    .readdirSync(skillsDir, { withFileTypes: true })
+    .sort((a, b) => compareCodePoints(a.name, b.name));
+
+  let skillCount = 0;
+
+  for (const entry of entries) {
+    const relSkillDir = `.agents/skills/${entry.name}`;
+    if (ignoredRelPaths.has(relSkillDir)) {
+      continue;
+    }
+    const skillDirPath = path.join(skillsDir, entry.name);
+    if (!isDirectoryPath(skillDirPath)) {
+      continue;
+    }
+
+    const skillMdRel = `${relSkillDir}/SKILL.md`;
+    if (ignoredRelPaths.has(skillMdRel)) {
+      continue;
+    }
+    const skillMdPath = path.join(skillDirPath, "SKILL.md");
+    if (!isFilePath(skillMdPath)) {
+      continue;
+    }
+
+    skillCount += 1;
+    const buf = fs.readFileSync(skillMdPath);
+    const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+    let content: string;
+    try {
+      content = decoder.decode(buf);
+    } catch {
+      errors.push(
+        `[FAIL] ${skillMdRel}: UTF-8 として読み取れないため検証できない。UTF-8 で保存すること`,
+      );
+      continue;
+    }
+
+    const repoPaths = extractSkillRepoPaths(content, rootTopDirs);
+    for (const relPath of repoPaths) {
+      if (!skillPathExists(root, relPath)) {
+        errors.push(
+          `[FAIL] ${skillMdRel}: 記載されたパス '${relPath}' がリポジトリ内に存在しないため、` +
+            "エージェントが誤ったファイルやディレクトリを参照する。" +
+            "実在するパスへ修正するか、他リポジトリのパスであれば '~/ghq/github.com/k-wa-wa/<repo>/...' または 'k8s/...' 形式で記載すること",
+        );
+      }
+    }
+  }
+
+  return { errors, skillCount };
+}
+
 /** 指定したリポジトリルートに対してすべての文書検査を実行する。 */
 export function runDocsCheck(root: string): CheckResult {
   const resolvedRoot = path.resolve(root);
   const ignoredRelPaths = collectIgnoredRelPaths(resolvedRoot);
   const dec = checkDecisions(resolvedRoot, ignoredRelPaths);
   const op = checkOperations(resolvedRoot, ignoredRelPaths);
+  const skills = checkSkills(resolvedRoot, ignoredRelPaths);
   return {
-    errors: [...dec.errors, ...op.errors],
+    errors: [...dec.errors, ...op.errors, ...skills.errors],
     itemCount: dec.itemCount,
     opCount: op.opCount,
+    skillCount: skills.skillCount,
   };
 }

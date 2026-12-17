@@ -2,7 +2,7 @@
   "name": "check-docs",
   "private": true,
   "type": "module",
-  "description": "docs/decisions/ と docs/operations/ の構成・命名規約・フロントマターを検証するスクリプト",
+  "description": "docs/decisions/・docs/operations/ の構成・命名規約・フロントマターと、.agents/skills/ の参照パスを検証するスクリプト",
   "scripts": {
     "check": "node main.ts",
     "typecheck": "tsc --noEmit",

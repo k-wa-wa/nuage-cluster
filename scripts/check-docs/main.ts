@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// docs/decisions/ と docs/operations/ の構成・命名規約・フロントマターを検証する。
+// docs/decisions/・docs/operations/・.agents/skills/ の構成・命名規約・参照パスを検証する。
 
 import path from "node:path";
 import { parseArgs } from "node:util";
@@ -8,7 +8,7 @@ import { resolveDefaultRoot, runDocsCheck } from "./check.ts";
 const HELP_TEXT = [
   "使い方: node scripts/check-docs/main.ts [--root <ディレクトリ>]",
   "",
-  "docs/decisions/ と docs/operations/ の構成・命名規約・フロントマターを検証する。",
+  "docs/decisions/・docs/operations/ の構成・命名規約・フロントマターと、.agents/skills/*/SKILL.md 内の参照パスを検証する。",
   "",
   "オプション:",
   "  --root <ディレクトリ>  検査対象リポジトリのルートディレクトリ（省略時は git ルートまたは作業ディレクトリ）",
@@ -49,20 +49,20 @@ function main(argv: readonly string[]): number {
   }
 
   const root = path.resolve(values.root ?? resolveDefaultRoot());
-  const { errors, itemCount, opCount } = runDocsCheck(root);
+  const { errors, itemCount, opCount, skillCount } = runDocsCheck(root);
 
   if (errors.length > 0) {
     for (const err of errors) {
       console.error(err);
     }
     console.error(
-      `docs の検査に失敗した（エラー ${errors.length} 件、検討項目 ${itemCount} 件、運用記録 ${opCount} 件を検証）。`,
+      `docs の検査に失敗した（エラー ${errors.length} 件、検討項目 ${itemCount} 件、運用記録 ${opCount} 件、スキル ${skillCount} 件を検証）。`,
     );
     return 1;
   }
 
   console.log(
-    `docs の検査に合格した（検討項目 ${itemCount} 件、運用記録 ${opCount} 件を検証）。`,
+    `docs の検査に合格した（検討項目 ${itemCount} 件、運用記録 ${opCount} 件、スキル ${skillCount} 件を検証）。`,
   );
   return 0;
 }
