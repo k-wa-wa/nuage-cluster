@@ -43,11 +43,23 @@ class TestRates(unittest.TestCase):
         self.assertEqual(rates["claude-opus-5-5"]["cache_read"], 0.20)
         self.assertEqual(rates["claude-opus-5-5"]["cache_creation"], 5.00)
 
+        self.assertIn("claude-opus-5-6", rates)
+        self.assertEqual(rates["claude-opus-5-6"]["input"], 4.00)
+        self.assertEqual(rates["claude-opus-5-6"]["output"], 20.00)
+        self.assertEqual(rates["claude-opus-5-6"]["cache_read"], 0.20)
+        self.assertEqual(rates["claude-opus-5-6"]["cache_creation"], 5.00)
+
         self.assertIn("claude-sonnet-5-5", rates)
         self.assertEqual(rates["claude-sonnet-5-5"]["input"], 2.00)
         self.assertEqual(rates["claude-sonnet-5-5"]["output"], 10.00)
         self.assertEqual(rates["claude-sonnet-5-5"]["cache_read"], 0.10)
         self.assertEqual(rates["claude-sonnet-5-5"]["cache_creation"], 2.50)
+
+        self.assertIn("claude-sonnet-5-6", rates)
+        self.assertEqual(rates["claude-sonnet-5-6"]["input"], 2.00)
+        self.assertEqual(rates["claude-sonnet-5-6"]["output"], 10.00)
+        self.assertEqual(rates["claude-sonnet-5-6"]["cache_read"], 0.10)
+        self.assertEqual(rates["claude-sonnet-5-6"]["cache_creation"], 2.50)
 
         self.assertIn("claude-haiku-5-5", rates)
         self.assertEqual(rates["claude-haiku-5-5"]["input"], 0.10)
@@ -218,7 +230,17 @@ class TestRates(unittest.TestCase):
         self.assertEqual(match_model_rate_key("claude-opus-5-5@high", rates), "claude-opus-5-5")
         self.assertEqual(match_model_rate_key("claude-opus-5-5-low", rates), "claude-opus-5-5")
         self.assertEqual(match_model_rate_key("claude-opus-5-5-20251101", rates), "claude-opus-5-5")
+        self.assertEqual(match_model_rate_key("claude-opus-5-6", rates), "claude-opus-5-6")
+        self.assertEqual(match_model_rate_key("claude-opus-5-6@high", rates), "claude-opus-5-6")
+        self.assertEqual(match_model_rate_key("claude-opus-5-6-low", rates), "claude-opus-5-6")
+        # 日付サフィックス照合を確かめるための架空の例（実在するスナップショット名ではない）
+        self.assertEqual(match_model_rate_key("claude-opus-5-6-20261221", rates), "claude-opus-5-6")
         self.assertEqual(match_model_rate_key("claude-sonnet-5-5-low", rates), "claude-sonnet-5-5")
+        self.assertEqual(match_model_rate_key("claude-sonnet-5-6", rates), "claude-sonnet-5-6")
+        self.assertEqual(match_model_rate_key("claude-sonnet-5-6@medium", rates), "claude-sonnet-5-6")
+        self.assertEqual(match_model_rate_key("claude-sonnet-5-6-low", rates), "claude-sonnet-5-6")
+        # 日付サフィックス照合を確かめるための架空の例（実在するスナップショット名ではない）
+        self.assertEqual(match_model_rate_key("claude-sonnet-5-6-20261221", rates), "claude-sonnet-5-6")
         self.assertEqual(match_model_rate_key("claude-haiku-5-5@low", rates), "claude-haiku-5-5")
         self.assertEqual(match_model_rate_key("gpt-oss-120b-medium", rates), "gpt-oss-120b")
         self.assertEqual(match_model_rate_key("gpt-6-astra", rates), "gpt-6-astra")
