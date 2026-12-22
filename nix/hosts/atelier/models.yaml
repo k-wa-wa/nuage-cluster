@@ -11,8 +11,8 @@ roles:
   review: [claude, codex, agy]
 
 claude:
-  high: [claude-opus-5-5@high]
-  standard: [claude-sonnet-5-5@medium]
+  high: [claude-opus-5-6@high]
+  standard: [claude-sonnet-5-6@medium]
   light: [claude-haiku-5-5@low]
 
 # Gemini 4 Argon は利用枠が小さいため採用しない。

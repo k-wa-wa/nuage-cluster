@@ -3,6 +3,7 @@
 import glob
 import json
 import os
+from pathlib import Path
 import shutil
 import tempfile
 import unittest
@@ -13,6 +14,12 @@ from ai_agent_metrics import MetricsCollector
 DEFAULT_RATES = {
     "claude-opus-5-5": {"input": 4.0, "output": 20.0, "cache_read": 0.2, "cache_creation": 5.0},
 }
+
+
+def _repo_rates_path() -> str:
+    return os.environ.get("AI_METRICS_REPO_RATES") or str(
+        Path(__file__).resolve().parents[3] / "hosts" / "atelier" / "rates.yaml"
+    )
 
 
 class TestClaudeCollector(unittest.TestCase):
@@ -517,6 +524,72 @@ class TestClaudeCollector(unittest.TestCase):
             with mock.patch.object(collector, "warn", wraps=collector.warn) as mock_warn:
                 collector.collect_claude()
                 mock_warn.assert_not_called()
+
+    def test_claude_5_6_models_with_repo_rates(self):
+        project_dir = os.path.join(self.test_dir, "projects", "-home-nixos-orca-workspaces-nuage-cluster-test")
+        os.makedirs(project_dir, exist_ok=True)
+
+        cases = [
+            ("claude-opus-5-6", 2.94),
+            ("claude-sonnet-5-6", 1.47),
+        ]
+        for model, expected_cost in cases:
+            with self.subTest(model=model):
+                state_file = os.path.join(self.test_dir, f"state-{model}.json")
+                jsonl_path = os.path.join(project_dir, f"session-{model}.jsonl")
+                with open(jsonl_path, "w", encoding="utf-8") as f:
+                    f.write(json.dumps({
+                        "type": "queue-operation",
+                        "content": "あなたは自律実行の担当である。.autopilot/brief.md の仕様を実装し、テストがあれば実行して通す。",
+                    }) + "\n")
+                    f.write(json.dumps({
+                        "type": "assistant",
+                        "entrypoint": "sdk-cli",
+                        "cwd": "/home/nixos/orca/workspaces/nuage-cluster/test",
+                        "gitBranch": "feat/claude-5-6",
+                        "message": {
+                            "id": f"msg-{model}-1",
+                            "model": model,
+                            "usage": {
+                                "input_tokens": 100_000,
+                                "output_tokens": 50_000,
+                                "cache_read_input_tokens": 200_000,
+                                "cache_creation_input_tokens": 300_000,
+                            },
+                        },
+                    }) + "\n")
+
+                collector = MetricsCollector(
+                    state_file=state_file,
+                    vm_url="http://localhost:8427",
+                    dry_run=True,
+                    rates_file=_repo_rates_path(),
+                )
+
+                with mock.patch.object(glob, "glob", side_effect=lambda p, jp=jsonl_path: [jp] if "claude" in p else []):
+                    with mock.patch.object(collector, "warn", wraps=collector.warn) as mock_warn:
+                        collector.collect_claude()
+                        mock_warn.assert_not_called()
+
+                tokens = collector.state["counters"]["tokens"]
+                sessions = collector.state["counters"]["sessions"]
+                cost_usd = collector.state["counters"]["cost_usd"]
+
+                base_labels = f'agent="claude",branch="feat/claude-5-6",model="{model}",phase="implement",repo="nuage-cluster",task="feat/claude-5-6"'
+                self.assertEqual(tokens[f'{base_labels},type="input"'], 100_000)
+                self.assertEqual(tokens[f'{base_labels},type="output"'], 50_000)
+                self.assertEqual(tokens[f'{base_labels},type="cache_read"'], 200_000)
+                self.assertEqual(tokens[f'{base_labels},type="cache_creation"'], 300_000)
+
+                session_key = 'agent="claude",branch="feat/claude-5-6",phase="implement",repo="nuage-cluster"'
+                self.assertEqual(sessions[session_key], 1)
+
+                self.assertAlmostEqual(cost_usd[base_labels], expected_cost, places=8)
+                payload = collector.generate_prometheus_payload()
+                metric_prefix = f"nuage_ai_agent_cost_usd_total{{{base_labels}}} "
+                cost_lines = [line for line in payload.splitlines() if line.startswith(metric_prefix)]
+                self.assertEqual(len(cost_lines), 1)
+                self.assertAlmostEqual(float(cost_lines[0][len(metric_prefix):]), expected_cost, places=8)
 
 
 if __name__ == "__main__":
