@@ -777,6 +777,130 @@ class TestAntigravityCollector(unittest.TestCase):
         for k in tokens:
             self.assertNotIn("gemini-3-8-flash", k)
 
+    def test_antigravity_gemini_helium_and_carbon_rates(self):
+        ws_slug_dir = os.path.join(self.test_dir, "workspaces", "nuage-cluster", "ws-agy-slug")
+        ws_sel_dir = os.path.join(self.test_dir, "workspaces", "nuage-cluster", "ws-agy-sel")
+        for ws_dir, branch in ((ws_slug_dir, "feat/gemini-helium-slug"), (ws_sel_dir, "feat/gemini-helium-sel")):
+            git_dir = os.path.join(ws_dir, ".git")
+            os.makedirs(git_dir, exist_ok=True)
+            with open(os.path.join(git_dir, "HEAD"), "w", encoding="utf-8") as f:
+                f.write(f"ref: refs/heads/{branch}\n")
+
+        cases = [
+            (
+                "conv-helium-slug",
+                ws_slug_dir,
+                "feat/gemini-helium-slug",
+                "<USER_REQUEST>あなたは自律実行の担当である。</USER_REQUEST>",
+                {"model": "gemini-helium-high", "input_tokens": 200_000, "output_tokens": 40_000, "cache_read_tokens": 100_000},
+                "gemini-helium-high",
+                "implement",
+                0.6075,
+            ),
+            (
+                "conv-helium-sel",
+                ws_sel_dir,
+                "feat/gemini-helium-sel",
+                (
+                    "<USER_REQUEST>あなたは自律実行の担当である。</USER_REQUEST>"
+                    "<USER_SETTINGS_CHANGE>The user changed setting `Model Selection` from None to Gemini Helium (High).</USER_SETTINGS_CHANGE>"
+                ),
+                {"input_tokens": 200_000, "output_tokens": 40_000, "cache_read_tokens": 100_000},
+                "gemini-helium-high",
+                "implement",
+                0.6075,
+            ),
+            (
+                "conv-carbon-slug",
+                ws_slug_dir,
+                "feat/gemini-helium-slug",
+                "<USER_REQUEST>あなたは自律実行の担当である。</USER_REQUEST>",
+                {"model": "gemini-4-carbon-high", "input_tokens": 100_000, "output_tokens": 10_000, "cache_read_tokens": 100_000},
+                "gemini-4-carbon-high",
+                "implement",
+                0.62,
+            ),
+            (
+                "conv-carbon-sel",
+                ws_sel_dir,
+                "feat/gemini-helium-sel",
+                (
+                    "<USER_REQUEST>あなたは自律実行の担当である。</USER_REQUEST>"
+                    "<USER_SETTINGS_CHANGE>The user changed setting `Model Selection` from None to Gemini Carbon (High).</USER_SETTINGS_CHANGE>"
+                ),
+                {"model": "gemini-4-carbon-high", "input_tokens": 100_000, "output_tokens": 10_000, "cache_read_tokens": 100_000},
+                "gemini-carbon-high",
+                "implement",
+                0.62,
+            ),
+            (
+                "conv-orch-carbon-sel",
+                ws_sel_dir,
+                "feat/gemini-helium-sel",
+                (
+                    "<USER_REQUEST>あなたはコードレビュアーである。</USER_REQUEST>"
+                    "<USER_SETTINGS_CHANGE>The user changed setting `Model Selection` from None to Orchestrator (Carbon).</USER_SETTINGS_CHANGE>"
+                ),
+                {"model": "gemini-pro-orchestrator", "input_tokens": 100_000, "output_tokens": 10_000, "cache_read_tokens": 100_000},
+                "orchestrator-carbon",
+                "review",
+                0.62,
+            ),
+            (
+                "conv-orch-carbon-slug",
+                ws_slug_dir,
+                "feat/gemini-helium-slug",
+                "<USER_REQUEST>あなたはコードレビュアーである。</USER_REQUEST>",
+                {"model": "gemini-pro-orchestrator", "input_tokens": 100_000, "output_tokens": 10_000, "cache_read_tokens": 100_000},
+                "gemini-pro-orchestrator",
+                "review",
+                0.62,
+            ),
+        ]
+
+        transcript_paths = []
+        for cid, ws_dir, _, user_content, model_fields, _, _, _ in cases:
+            b_dir = os.path.join(self.test_dir, "brain", cid, ".system_generated", "logs")
+            os.makedirs(b_dir, exist_ok=True)
+            t_path = os.path.join(b_dir, "transcript.jsonl")
+            transcript_paths.append(t_path)
+            with open(t_path, "w", encoding="utf-8") as f:
+                f.write(json.dumps({
+                    "step_index": 0,
+                    "source": "USER_EXPLICIT",
+                    "type": "USER_INPUT",
+                    "content": user_content,
+                }) + "\n")
+                resp = {
+                    "step_index": 1,
+                    "source": "MODEL",
+                    "type": "PLANNER_RESPONSE",
+                    "content": f"ワークスペース {ws_dir} で作業。",
+                }
+                resp.update(model_fields)
+                f.write(json.dumps(resp) + "\n")
+
+        collector = MetricsCollector(
+            state_file=self.state_file,
+            vm_url="http://localhost:8427",
+            dry_run=True,
+            rates_file=_repo_rates_path(),
+        )
+        with mock.patch.object(glob, "glob", side_effect=lambda p: transcript_paths if "antigravity" in p else []):
+            with mock.patch.object(collector, "warn", wraps=collector.warn) as mock_warn:
+                collector.collect_antigravity()
+                mock_warn.assert_not_called()
+
+        self.assertFalse(collector.has_errors)
+        tokens = collector.state["counters"]["tokens"]
+        costs = collector.state["counters"]["cost_usd"]
+        for _, _, branch, _, model_fields, expected_model, expected_phase, expected_cost in cases:
+            base = f'agent="agy",branch="{branch}",model="{expected_model}",phase="{expected_phase}",repo="nuage-cluster",task="{branch}"'
+            self.assertEqual(tokens[f'{base},type="input"'], model_fields["input_tokens"])
+            self.assertEqual(tokens[f'{base},type="output"'], model_fields["output_tokens"])
+            self.assertEqual(tokens[f'{base},type="cache_read"'], model_fields["cache_read_tokens"])
+            self.assertAlmostEqual(costs[base], expected_cost, places=8)
+
 
 if __name__ == "__main__":
     unittest.main()

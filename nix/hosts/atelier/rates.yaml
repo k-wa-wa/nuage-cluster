@@ -54,10 +54,26 @@ gemini-4-hydrogen:
   output: 7.50
   cache_read: 0.075
 
+gemini-helium:
+  input: 1.50
+  output: 7.50
+  cache_read: 0.075
+
 gemini-4-neon:
   input: 3.00
   output: 15.00
   cache_read: 0.15
+
+gemini-4-carbon:
+  input: 4.00
+  output: 20.00
+  cache_read: 0.20
+
+gemini-carbon:
+  # agy の Model Selection 表記 "Gemini Carbon (*)" の正規化名
+  input: 4.00
+  output: 20.00
+  cache_read: 0.20
 
 orchestrator-neon:
   # agy の Model Selection 表記 "Orchestrator (Neon)" の正規化名
@@ -70,6 +86,18 @@ gemini-pro-orchestrator-neon:
   input: 3.00
   output: 15.00
   cache_read: 0.15
+
+orchestrator-carbon:
+  # agy の Model Selection 表記 "Orchestrator (Carbon)" の正規化名
+  input: 4.00
+  output: 20.00
+  cache_read: 0.20
+
+gemini-pro-orchestrator:
+  # agy models のスラッグ名
+  input: 4.00
+  output: 20.00
+  cache_read: 0.20
 
 orchestrator-argon:
   # agy の Model Selection 表記 "Orchestrator (Argon)" の正規化名
