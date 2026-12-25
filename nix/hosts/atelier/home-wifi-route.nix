@@ -1,7 +1,14 @@
 # 家の Wi-Fi 側 LAN (192.168.1.0/24) への静的経路を宣言する。
 #
-# server-1 に載ったホスト (atelier 等) から 192.168.1.0/24 へ SDN (eth0) 経由で出すと、
-# SNAT を通らず送信元 10.20.1.52 のまま到達し、返信がルーター側で失われる。
+# 観測した事実:
+# - atelier (eth0: 10.20.1.52) から 192.168.1.0/24 へ SDN 経由で出すと、
+#   宛先側には送信元 10.20.1.52 のまま届き、返信がルーター側で失われた。
+# - 届かないのは server-1 に載ったホストだけで、nuc-1 / server-2 のホストからは届く。
+#
+# 推定 (server-1 の設定は未確認):
+# - server-1 だけが vmbr1 で 192.168.1.0/24 に直結しており、
+#   SNAT の効く vmbr11 を通らないためとみられる。
+#
 # そのため 192.168.1.0/24 宛てだけは LAN 側 (eth1) と ER605 (192.168.5.1) を通す。
 #
 # cloud-init が生成する /etc/systemd/network/10-cloud-init-eth1.network 本体は書き換えず、
@@ -33,6 +40,11 @@ in
   # また environment.etc の drop-in 追加は nixos-rebuild switch だけでは自動再読み込みされない。
   # systemd-networkd の再起動を避けつつ networkctl reload で反映し、
   # 対象ファイルと実経路の存在を検証して失敗が見えるようにする。
+  #
+  # 注意: このユニットが failed になると、modules/auto-upgrade-rollback.nix がシステムを
+  # 不健全とみなして新世代を巻き戻す。VM 作り直し等でファイル名が変わると、直すまで
+  # 無関係な自動更新 (セキュリティ更新を含む) も毎回巻き戻される。
+  # 直すときは、上の cloudInitEth1Network と dropInRelPath のファイル名を新しい名前に合わせる。
   systemd.services.home-wifi-route = {
     description = "Apply and verify LAN route to ${destinationCidr} via ${gateway}";
     wantedBy = [ "multi-user.target" ];
