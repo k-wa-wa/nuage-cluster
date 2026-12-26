@@ -19,6 +19,7 @@
     ./dev-ports.nix
     ./devtools.nix
     ./home.nix
+    ./home-wifi-route.nix
     ./orca.nix
     ./slack-bots.nix
     ./spire.nix
