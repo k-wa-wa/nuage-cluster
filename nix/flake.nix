@@ -744,20 +744,44 @@
                   ''
                 }
 
-                # 2. iptables 規則 (k8s 全 6 ノード -> 10.20.1.30:8090 と mDNS 応答のみ許可、無制限開放なし)
+                # 2. iptables 規則 (k8s 全 6 ノード -> 10.20.1.30:8090 と mDNS 応答の 7 行のみ許可、無制限開放なし)
                 cat > fw-extra <<'FWEXTRA'
                 ${egressFwExtra}
                 FWEXTRA
-                for ip in 10.20.1.11 10.20.1.12 10.20.1.13 10.20.1.16 10.20.1.17 10.20.1.18; do
-                  grep -qxF "iptables -A nixos-fw -p tcp -s $ip -d 10.20.1.30 --dport 8090 -j nixos-fw-accept" <(sed 's/^ *//' fw-extra)
-                done
-                grep -qxF "iptables -A nixos-fw -p udp -s 192.168.1.0/24 --sport 5353 -d 192.168.5.220 --dport 32768:60999 -j nixos-fw-accept" <(sed 's/^ *//' fw-extra)
+                cat > fw-expected <<'FWEXPECTED'
+                iptables -A nixos-fw -p tcp -s 10.20.1.11 -d 10.20.1.30 --dport 8090 -j nixos-fw-accept
+                iptables -A nixos-fw -p tcp -s 10.20.1.12 -d 10.20.1.30 --dport 8090 -j nixos-fw-accept
+                iptables -A nixos-fw -p tcp -s 10.20.1.13 -d 10.20.1.30 --dport 8090 -j nixos-fw-accept
+                iptables -A nixos-fw -p tcp -s 10.20.1.16 -d 10.20.1.30 --dport 8090 -j nixos-fw-accept
+                iptables -A nixos-fw -p tcp -s 10.20.1.17 -d 10.20.1.30 --dport 8090 -j nixos-fw-accept
+                iptables -A nixos-fw -p tcp -s 10.20.1.18 -d 10.20.1.30 --dport 8090 -j nixos-fw-accept
+                iptables -A nixos-fw -p udp -s 192.168.1.0/24 --sport 5353 -d 192.168.5.220 --dport 32768:60999 -j nixos-fw-accept
+                FWEXPECTED
+                sed 's/^ *//' fw-extra | grep -E '8090|5353' | sort > fw-actual-sorted
+                sed 's/^ *//' fw-expected | sort > fw-expected-sorted
+                diff -u fw-expected-sorted fw-actual-sorted
                 ${lib.optionalString (builtins.elem 8090 egressGw.config.networking.firewall.allowedTCPPorts) ''
                   echo "port 8090 must not be globally opened in allowedTCPPorts" >&2
                   exit 1
                 ''}
                 ${lib.optionalString (builtins.elem 5353 egressGw.config.networking.firewall.allowedUDPPorts) ''
                   echo "port 5353 must not be globally opened in allowedUDPPorts" >&2
+                  exit 1
+                ''}
+                ${lib.optionalString (egressGw.config.networking.firewall.allowedTCPPortRanges != [ ]) ''
+                  echo "allowedTCPPortRanges must be empty" >&2
+                  exit 1
+                ''}
+                ${lib.optionalString (egressGw.config.networking.firewall.allowedUDPPortRanges != [ ]) ''
+                  echo "allowedUDPPortRanges must be empty" >&2
+                  exit 1
+                ''}
+                ${lib.optionalString (egressGw.config.networking.firewall.trustedInterfaces != [ "lo" ]) ''
+                  echo "unexpected trustedInterfaces: ${toString egressGw.config.networking.firewall.trustedInterfaces}" >&2
+                  exit 1
+                ''}
+                ${lib.optionalString (egressGw.config.networking.firewall.interfaces != { }) ''
+                  echo "firewall.interfaces must be empty" >&2
                   exit 1
                 ''}
 
@@ -804,40 +828,41 @@
           name = "egress-gateway-device-farm-vm-test";
           nodes = {
             gw = {
-              imports = [ ./hosts/egress-gateway/device-farm-relay.nix ];
+              imports = [
+                ./hosts/egress-gateway/device-farm-relay.nix
+                ./hosts/egress-gateway/home-wifi-route.nix
+              ];
               _module.args.nuageDeviceFarm = nuage-device-farm;
               networking = {
                 useDHCP = false;
+                useNetworkd = true;
                 firewall = {
                   enable = true;
                   checkReversePath = "strict";
                 };
                 nftables.enable = false;
-                interfaces = {
-                  # runNixOSTest の既定 192.168.<vlan>.<n>/24 を外し、本番と同じアドレス体系だけで検証する。
-                  eth1.ipv4.addresses = lib.mkForce [
-                    {
-                      address = "10.20.1.30";
-                      prefixLength = 24;
-                    }
-                  ];
-                  eth2.ipv4 = {
-                    addresses = lib.mkForce [
-                      {
-                        address = "192.168.5.220";
-                        prefixLength = 24;
-                      }
-                    ];
-                    routes = [
-                      {
-                        address = "192.168.1.0";
-                        prefixLength = 24;
-                        via = "192.168.5.1";
-                      }
-                    ];
-                  };
-                };
+                # runNixOSTest が作る 40-eth*.network を外し、PVE と同じ eth*.network だけで検証する。
+                interfaces = lib.mkForce { };
               };
+              environment.etc = {
+                "systemd/network/eth1.network".text = ''
+                  [Match]
+                  Name=eth1
+
+                  [Network]
+                  Address=10.20.1.30/24
+                '';
+                "systemd/network/eth2.network".text = ''
+                  [Match]
+                  Name=eth2
+
+                  [Network]
+                  Address=192.168.5.220/24
+                '';
+              };
+              # networking.useNetworkd = true が有効化する systemd-resolved の mDNS (5353/udp) と
+              # テスト用 UDP 受信ソケットの衝突を避ける。
+              services.resolved.enable = false;
               boot.kernel.sysctl."net.ipv4.ip_nonlocal_bind" = 1;
               virtualisation.vlans = [
                 1
@@ -874,8 +899,18 @@
                       address = "192.168.5.1";
                       prefixLength = 24;
                     }
+                    {
+                      address = "192.168.5.222";
+                      prefixLength = 24;
+                    }
                   ];
                 };
+              };
+              # 192.168.5.100 -> 10.20.1.30 を eth2 経由で送ったとき、誤って firewall を開けていれば
+              # 応答 (src 10.20.1.30, in eth2) も client 側 rp_filter で落ちないようにする。
+              boot.kernel.sysctl = {
+                "net.ipv4.conf.all.rp_filter" = 0;
+                "net.ipv4.conf.eth2.rp_filter" = 0;
               };
               virtualisation.vlans = [
                 1
@@ -889,8 +924,59 @@
             start_all()
             gw.wait_for_unit("multi-user.target")
             client.wait_for_unit("multi-user.target")
+            gw.wait_for_unit("home-wifi-route.service")
             gw.wait_for_unit("device-farm-relay.service")
             gw.wait_for_open_port(8090, "10.20.1.30")
+
+            # 0. home-wifi-route と networkctl reload で確立済み TCP (eth2 -> 192.168.5.222:8080) が切れないこと
+            gw.succeed("ip -4 route show 192.168.1.0/24 | grep -q 'via 192.168.5.1 dev eth2'")
+            client.succeed(
+                "cat > /tmp/echo8080.py <<'EOF'\n"
+                "import socket\n"
+                "srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)\n"
+                "srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)\n"
+                "srv.bind(('192.168.5.222', 8080))\n"
+                "srv.listen(1)\n"
+                "with open('/tmp/echo_ready', 'w') as f: f.write('ok')\n"
+                "conn, _ = srv.accept()\n"
+                "while True:\n"
+                "    data = conn.recv(1024)\n"
+                "    if not data:\n"
+                "        break\n"
+                "    conn.sendall(data)\n"
+                "conn.close()\n"
+                "srv.close()\n"
+                "EOF\n"
+                "rm -f /tmp/echo_ready\n"
+                "python3 /tmp/echo8080.py >/tmp/echo.log 2>&1 </dev/null &\n"
+            )
+            client.wait_for_file("/tmp/echo_ready")
+            gw.succeed(
+                "cat > /tmp/tcp_keep.py <<'EOF'\n"
+                "import socket, time, os\n"
+                "s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)\n"
+                "s.settimeout(5)\n"
+                "s.connect(('192.168.5.222', 8080))\n"
+                "s.sendall(b'before')\n"
+                "assert s.recv(64) == b'before'\n"
+                "with open('/tmp/tcp_ready', 'w') as f: f.write('ok')\n"
+                "while not os.path.exists('/tmp/tcp_go'):\n"
+                "    time.sleep(0.1)\n"
+                "s.sendall(b'after')\n"
+                "assert s.recv(64) == b'after'\n"
+                "s.close()\n"
+                "with open('/tmp/tcp_result', 'w') as f: f.write('OK')\n"
+                "EOF\n"
+                "rm -f /tmp/tcp_ready /tmp/tcp_go /tmp/tcp_result\n"
+                "python3 /tmp/tcp_keep.py >/tmp/tcp.log 2>&1 </dev/null &\n"
+            )
+            gw.wait_for_file("/tmp/tcp_ready")
+            gw.succeed("networkctl reload")
+            gw.succeed("systemctl restart home-wifi-route.service")
+            gw.succeed("touch /tmp/tcp_go")
+            gw.wait_for_file("/tmp/tcp_result")
+            assert gw.succeed("cat /tmp/tcp_result").strip() == "OK"
+            gw.succeed("ip -4 route show 192.168.1.0/24 | grep -q 'via 192.168.5.1 dev eth2'")
 
             # 1. device-farm-relay.service の実行ユーザーと権限制限を確認する
             user = gw.succeed("systemctl show -p User --value device-farm-relay.service").strip()
@@ -914,7 +1000,7 @@
             ]:
               assert expected in props, f"missing {expected} in:\n{props}"
 
-            # 2. TCP 8090: k8s ノード (10.20.1.16) からのみ到達でき、他 SDN/LAN からは落ちる
+            # 2. TCP 8090: k8s ノード (10.20.1.16) からのみ到達でき、他 SDN/LAN からは firewall で落ちる
             client.succeed(
                 "python3 - <<'EOF'\n"
                 "import socket\n"
@@ -928,7 +1014,20 @@
                 "s.close()\n"
                 "EOF\n"
             )
+            # 192.168.5.100 からは eth2 (192.168.5.220) 経由で送り、rp_filter ではなく firewall で落ちることを確かめる。
+            client.succeed(
+                "ip route replace 10.20.1.30/32 via 192.168.5.220 dev eth2 table 100 && "
+                "ip rule add from 192.168.5.100/32 to 10.20.1.30/32 table 100"
+            )
+            lan_route = client.succeed("ip -4 route get 10.20.1.30 from 192.168.5.100")
+            assert "via 192.168.5.220" in lan_route and "dev eth2" in lan_route, lan_route
+
+            def refuse_pkts():
+              out = gw.succeed("iptables -L nixos-fw -nvx | awk '$3 == \"nixos-fw-log-refuse\" { print $1 }'").strip()
+              return int(out)
+
             for blocked_src in ["10.20.1.52", "10.20.1.21", "192.168.5.100"]:
+              before_drop = refuse_pkts()
               client.succeed(
                   "python3 - <<'EOF'\n"
                   "import socket\n"
@@ -942,6 +1041,10 @@
                   "    failed = True\n"
                   f"assert failed, 'unexpectedly connected from {blocked_src}'\n"
                   "EOF\n"
+              )
+              after_drop = refuse_pkts()
+              assert after_drop > before_drop, (
+                  f"{blocked_src} was not dropped by nixos-fw (before={before_drop}, after={after_drop})"
               )
 
             # 3. UDP mDNS 応答 (conntrack なし): 192.168.1.125:5353 -> 192.168.5.220:40000 のみ通過
@@ -971,7 +1074,12 @@
                 "rm -f /tmp/udp_ready /tmp/udp_results\n"
                 "python3 /tmp/udp_recv.py >/tmp/udp.log 2>&1 </dev/null &\n"
             )
-            gw.wait_for_file("/tmp/udp_ready")
+            try:
+              gw.wait_for_file("/tmp/udp_ready", timeout=10)
+            except Exception:
+              print("UDP_LOG:\n" + gw.succeed("cat /tmp/udp.log || true"))
+              print("SS_UDP:\n" + gw.succeed("ss -ulnp || true"))
+              raise
 
             # client -> gw への 192.168.5.220 向け送信が eth2 を通ることを確認し、3 パケット送る
             client.succeed("ip addr replace 192.168.1.125/32 dev lo")

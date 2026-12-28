@@ -297,15 +297,21 @@ Orca を再起動すると、動いているエージェントのセッション
 - `policy.yaml` の欠落や必須環境変数の不正、あるいは LXC 再作成等で `/etc/systemd/network/eth2.network` のファイル名が変わった場合はユニットが `failed` になり、無関係な後続の自動更新も含めて巻き戻される。
 - 自動・手動いずれのロールバックでも、drop-in ファイルが消えただけでは `192.168.1.0/24` の経路がカーネルに残りうる。戻した後は `sudo networkctl reload` と `ip -4 route show 192.168.1.0/24` で経路を確認する。
 
+#### `atelier` 更新時の注意点
+
+- `orca-serve.service` の `environment` 変更により、更新時に `orca-serve` が再起動しうる。作業の切れ目に実行し、更新後は動作中だったエージェントを起動し直す (4.3 参照)。
+- `DEVICE_FARM_*` 環境変数は既存のターミナル・セッションには引き継がれないため、新しいターミナルで確認する。
+
 #### 確認コマンド
 
 ```bash
-# egress-gateway: 中継役・経路・JWKS 到達確認
+# egress-gateway: 中継役・経路・haproxy・JWKS 到達確認
 ssh egress-gateway 'systemctl show device-farm-relay -p Result -p ExecMainStatus -p NRestarts -p ActiveState -p SubState'
 ssh egress-gateway 'ip -4 route show 192.168.1.0/24 && ip -4 route get 192.168.1.1'
-ssh egress-gateway 'curl -fsS https://spire-oidc.wpcapp.net/keys | jq .'
+ssh egress-gateway 'curl -fsS http://10.20.1.30:8404/metrics | grep "^haproxy_server_status" | grep " 1$"'
+ssh egress-gateway 'curl -fsS https://spire-oidc.wpcapp.net/keys' | jq .
 
-# atelier: JWT-SVID・SSH 鍵権限・dfarm・環境変数の確認
+# atelier: JWT-SVID・SSH 鍵権限・dfarm・環境変数の確認 (新しいターミナルで実行)
 ssh atelier 'systemctl status spiffe-helper-device-farm-token --no-pager'
 ssh atelier 'getfacl /run/device-farm-token /run/device-farm-token/device-farm.jwt'
 ssh atelier 'stat -c "%a %U:%G %n" /run/secrets/pi_debug_ssh_key'
