@@ -17,6 +17,7 @@
   imports = [
     ./ai-metrics.nix
     ./dev-ports.nix
+    ./device-farm.nix
     ./devtools.nix
     ./home.nix
     ./home-wifi-route.nix

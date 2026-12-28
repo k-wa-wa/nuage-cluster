@@ -122,3 +122,4 @@ spiffe-oidc-discovery-provider:
   config:
     additionalDomains:
       - spiffe-oidc-discovery-provider.spire.svc
+      - spire-oidc.wpcapp.net

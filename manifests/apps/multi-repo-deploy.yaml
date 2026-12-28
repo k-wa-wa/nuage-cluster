@@ -12,6 +12,9 @@ spec:
       - appName: bare-web-proxy
         url: https://github.com/k-wa-wa/bare-web-proxy
         revision: HEAD
+      - appName: nuage-device-farm
+        url: https://github.com/k-wa-wa/nuage-device-farm
+        revision: HEAD
       - appName: nuage-honeytrap
         url: https://github.com/k-wa-wa/nuage-honeytrap
         revision: HEAD

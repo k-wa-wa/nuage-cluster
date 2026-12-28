@@ -68,5 +68,25 @@ in
         fileName = "monitoring-pwa-preview.jwt";
       };
     };
+
+    # nuage-device-farm (dfarm) 用の JWT-SVID。既存の monitoring-bot-token とは
+    # ユーザー・グループ・出力先ディレクトリを分離し、身元 (SPIFFE ID) を混ぜない。
+    services.nuage.spiffeHelpers.device-farm-token = {
+      user = "device-farm-token";
+      group = "device-farm-token";
+      outputDir = "/run/device-farm-token";
+      fileMode = "0640";
+      readerUsers = [ "nixos" ];
+      conditionPathExists = [
+        hostCertPath
+      ]
+      ++ lib.optional hasUpstreamCa trustBundlePath;
+      jwtSvids = [
+        {
+          audience = "device-farm";
+          fileName = "device-farm.jwt";
+        }
+      ];
+    };
   };
 }

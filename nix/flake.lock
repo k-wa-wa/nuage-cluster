@@ -59,6 +59,24 @@
         "type": "github"
       }
     },
+    "flake-utils_2": {
+      "inputs": {
+        "systems": "systems_2"
+      },
+      "locked": {
+        "lastModified": 1794427683,
+        "narHash": "sha256-o7ey9gEilsxaifqJWnBDlYSKbNWYQYtKwDyXeZU2kaU=",
+        "owner": "numtide",
+        "repo": "flake-utils",
+        "rev": "cd489559845d81f673a12885576016c65cbe9363",
+        "type": "github"
+      },
+      "original": {
+        "owner": "numtide",
+        "repo": "flake-utils",
+        "type": "github"
+      }
+    },
     "home-manager": {
       "inputs": {
         "nixpkgs": [
@@ -171,6 +189,27 @@
         "type": "github"
       }
     },
+    "nuage-device-farm": {
+      "inputs": {
+        "flake-utils": "flake-utils_2",
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1798431618,
+        "narHash": "sha256-nOathSwdOMrUFwuEOPjWXZTFuX+/CcExlM6KH0EA+0Y=",
+        "owner": "k-wa-wa",
+        "repo": "nuage-device-farm",
+        "rev": "781846d96bb75a806c669f18fec7c69a3033b5f9",
+        "type": "github"
+      },
+      "original": {
+        "owner": "k-wa-wa",
+        "repo": "nuage-device-farm",
+        "type": "github"
+      }
+    },
     "nuage-usage-ledger": {
       "inputs": {
         "nixpkgs": [
@@ -200,8 +239,10 @@
         "nixos-generators": "nixos-generators",
         "nixpkgs": "nixpkgs",
         "nixpkgs-llama-cpp": "nixpkgs-llama-cpp",
+        "nuage-device-farm": "nuage-device-farm",
         "nuage-usage-ledger": "nuage-usage-ledger",
-        "sops-nix": "sops-nix"
+        "sops-nix": "sops-nix",
+        "vertfx": "vertfx"
       }
     },
     "sops-nix": {
@@ -236,6 +277,37 @@
       "original": {
         "owner": "nix-systems",
         "repo": "default",
+        "type": "github"
+      }
+    },
+    "systems_2": {
+      "locked": {
+        "lastModified": 1791244623,
+        "narHash": "sha256-uuanbkFk8a313Zfrxdcz8Us/yQtaxNnKJtX8v0ZPpd8=",
+        "owner": "nix-systems",
+        "repo": "default",
+        "rev": "d36eeed142f88b5a636f2e3856a53c61654cf29b",
+        "type": "github"
+      },
+      "original": {
+        "owner": "nix-systems",
+        "repo": "default",
+        "type": "github"
+      }
+    },
+    "vertfx": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1798428639,
+        "narHash": "sha256-oXS43fcN/+XagvyjnBRpaacuDPb3aC/f52b4IJx4rFI=",
+        "owner": "k-wa-wa",
+        "repo": "vertfx",
+        "rev": "71e87203162104c1214c513b25700b692a74d628",
+        "type": "github"
+      },
+      "original": {
+        "owner": "k-wa-wa",
+        "repo": "vertfx",
         "type": "github"
       }
     }

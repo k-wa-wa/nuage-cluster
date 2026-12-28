@@ -27,7 +27,10 @@ configMapGenerator:
 resources:
   - namespace.yaml
   - ingress.yaml
+  - ingress-oidc.yaml
   - cluster-spiffe-id-preview-echo-bot.yaml
   - cluster-spiffe-id-chat-bot.yaml
   - cluster-spiffe-id-pechka-tech-feed.yaml
+  - cluster-spiffe-id-device-farm-server.yaml
   - cluster-static-entry-atelier-bot.yaml
+  - cluster-static-entry-atelier-device-farm.yaml
