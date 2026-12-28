@@ -280,6 +280,38 @@ ORCA_IDE_VERSION=1.4.238 ~/setup.sh # Orca の版を指定する。スマホ・M
 Orca を再起動すると、動いているエージェントのセッションは残るが、そのセッションの状態表示 (作業中・待機中) と
 完了通知は効かなくなる。効かせるにはエージェントを起動し直す。
 
+### 4.4 nuage-device-farm (egress-gateway / atelier)
+
+`egress-gateway` では `device-farm-relay.service` (`10.20.1.30:8090`, k8s 全 6 ノードからのみ許可) と `home-wifi-route.service` (`192.168.1.0/24` → `192.168.5.1` dev `eth2`) が稼働する。`atelier` では `dfarm`・`spiffe-helper-device-farm-token` (`/run/device-farm-token/device-farm.jwt`)・`/run/secrets/pi_debug_ssh_key` を配置する。
+
+#### `egress-gateway` の `nixos-upgrade` 巻き戻し挙動
+
+`egress-gateway` は `modules/auto-upgrade-rollback.nix` (`timeoutSec = 90`, `requiredUnits = [ ]`) が有効である。巻き戻しは次の 2 経路で発動する。
+
+1. **switch 失敗による即時巻き戻し**: `switch-to-configuration-ng` が切り替え時の起動失敗 (非 0 終了で `auto-restart` 状態のものを含む) を検知すると終了コード 4 を返す。`nixos-upgrade-post-check` は `SERVICE_RESULT != success` かつ `generation_changed == true` を見て、90 秒を待たずに前世代へロールバックする。
+2. **事後ヘルスチェック失敗による巻き戻し**: switch 自体が通過しても、`device-farm-relay.service` は `StartLimitIntervalSec = 60`・`StartLimitBurst = 5` (`RestartSec = "5s"`) により起動失敗を繰り返すと約 20〜25 秒で `failed` へ遷移し、`home-wifi-route.service` も失敗時は即 `failed` になる。これにより `systemctl is-system-running` が `degraded`・`failed_units` が非空となり、`timeoutSec = 90` 以内に前世代へ自動ロールバックする (`StartLimit` 未指定の既定値 `10s / 5 回` では上限に届かず `auto-restart` を繰り返すため、明示指定してこの抜け道を塞いでいる)。
+
+その他の注意点:
+
+- `relay` は起動時に `SPIFFE_JWKS_URL` へアクセスしない (初回検証時に遅延取得) ため、`spire-oidc.wpcapp.net` の一時断では起動失敗・巻き戻しを起こさない。
+- `policy.yaml` の欠落や必須環境変数の不正、あるいは LXC 再作成等で `/etc/systemd/network/eth2.network` のファイル名が変わった場合はユニットが `failed` になり、無関係な後続の自動更新も含めて巻き戻される。
+- 自動・手動いずれのロールバックでも、drop-in ファイルが消えただけでは `192.168.1.0/24` の経路がカーネルに残りうる。戻した後は `sudo networkctl reload` と `ip -4 route show 192.168.1.0/24` で経路を確認する。
+
+#### 確認コマンド
+
+```bash
+# egress-gateway: 中継役・経路・JWKS 到達確認
+ssh egress-gateway 'systemctl show device-farm-relay -p Result -p ExecMainStatus -p NRestarts -p ActiveState -p SubState'
+ssh egress-gateway 'ip -4 route show 192.168.1.0/24 && ip -4 route get 192.168.1.1'
+ssh egress-gateway 'curl -fsS https://spire-oidc.wpcapp.net/keys | jq .'
+
+# atelier: JWT-SVID・SSH 鍵権限・dfarm・環境変数の確認
+ssh atelier 'systemctl status spiffe-helper-device-farm-token --no-pager'
+ssh atelier 'getfacl /run/device-farm-token /run/device-farm-token/device-farm.jwt'
+ssh atelier 'stat -c "%a %U:%G %n" /run/secrets/pi_debug_ssh_key'
+ssh atelier 'dfarm --help && env | grep ^DEVICE_FARM_'
+```
+
 ## 5. 障害対応チェックリスト
 
 ### アプリにアクセスできない (`*.wpcapp.net` / `*.cluster.wpc` が開けない)

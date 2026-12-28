@@ -1,0 +1,28 @@
+# egress-gateway (クラスタ外) から JWT 検証用の公開鍵 (JWKS) を取得するための Ingress。
+# 公開範囲を最小化するため、/keys のみを Exact で公開する。
+# spiffe-oidc-discovery-provider 本体は既存クラスタ内 HTTP 呼び出し元を保つため平文 HTTP のままとし、
+# 外部・LAN 区間はこの Ingress (letsencrypt-cloudflare-prod) で TLS 終端する。
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: spiffe-oidc-discovery-provider
+  namespace: spire
+  annotations:
+    cert-manager.io/cluster-issuer: "letsencrypt-cloudflare-prod"
+spec:
+  ingressClassName: cilium
+  tls:
+    - hosts:
+        - spire-oidc.wpcapp.net
+      secretName: spire-oidc-tls-secret
+  rules:
+    - host: spire-oidc.wpcapp.net
+      http:
+        paths:
+          - path: /keys
+            pathType: Exact
+            backend:
+              service:
+                name: spiffe-oidc-discovery-provider
+                port:
+                  number: 80

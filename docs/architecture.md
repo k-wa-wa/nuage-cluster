@@ -38,6 +38,7 @@ Talos Linux の 6 ノードクラスターを `prvmain` VNet (10.20.1.0/24) 上�
 - **外部サービスの引き込み (Headless Service)**: クラスター外のミドルウェア（PostgreSQL, SeaweedFS）は `external-service` namespace の Headless Service (`clusterIP: None`) および EndpointSlice として k8s 内に抽象化している。DNS レベルで実ノード 3 台の A レコードを直接返すことで、通常の ClusterIP 経由で発生しうる同一死ノードへの確率的再転送を排除し、クライアント側で複数 IP を認識して決定論的に別ノードへフォールバックできるようにしている（※EndpointSlice は静的定義のため DNS から死ノードが除外されるわけではなく、クライアント側が順に試行する。libpq では待機時間を抑えるため `connect_timeout` の指定を前提とする）:
   - **PostgreSQL**: クラスター外の LXC (pg-cluster-1/2/3, `10.20.1.41-43`) で稼働する。VIP は持たない。Headless Service `postgres.external-service` の名前解決結果からクライアント (libpq / pgx) が `target_session_attrs=read-write` 指定時にマルチホストとしてプライマリを自律検出しフェイルオーバーする。
   - **SeaweedFS (swfs S3)**: クラスター外の LXC (swfs-cluster-1/2/3, `10.20.1.61-63`) で稼働する。VIP は持たない。Headless Service `minio.external-service` (port 9000 api) として公開し、名前解決時に 3 台の A レコードを直接返す。
+  - **nuage-device-farm 中継役 (`device-farm-relay`)**: クラスター外の LXC (`egress-gateway`, `10.20.1.30:8090`) を Service + EndpointSlice として引き込む。予約サーバー (`nuage-device-farm`) は `http://device-farm-relay.external-service.svc.cluster.local:8090` へ接続する。なお、DB は当面アプリ側の専用 PostgreSQL (StatefulSet) を使い、将来的に既存 PostgreSQL クラスタへ移行する意向である。
 - **動的ボリューム**: local-path-provisioner (`/var/local-path-provisioner` への hostPath) により PVC の動的プロビジョニングを提供する
 
 ## 4. IaC・GitOps 運用ワークフロー
@@ -59,7 +60,7 @@ Talos Linux の 6 ノードクラスターを `prvmain` VNet (10.20.1.0/24) 上�
 `manifests/apps/` 直下の定義ファイル (ApplicationSet や単体 Application) 自体は、ルートの Application (`root-app.yaml`, app of apps) が `manifests/apps` ディレクトリを非再帰 (`directory.recurse: false`) で automated sync (prune + selfHeal) することで管理される。`root-app.yaml` 自身は自己参照による selfHeal ループを避けるため `manifests/bootstrap/argocd/` に置かれており、GitOps 管理対象外 (クラスタ構築時に `apply-apps.sh` から一度だけ apply される)。ApplicationSet や単体 Application の追加・変更は master への push だけで反映される (`apply-apps.sh` の再実行は不要)。
 
 - `appset-prod.yaml`: 本リポジトリの `manifests/apps/*/overlays/prod` ディレクトリを自動検出し、`<アプリ名>` namespace にデプロイする
-- `multi-repo-deploy.yaml`: 外部リポジトリ (`bare-web-proxy`, `nuage-monitoring-stack`, `pechka`) の `k8s/overlays/prod` を SOPS プラグイン付きでデプロイする
+- `multi-repo-deploy.yaml`: 外部リポジトリ (`bare-web-proxy`, `nuage-device-farm`, `nuage-honeytrap`, `nuage-monitoring-stack`, `pechka`) の `k8s/overlays/prod` を SOPS プラグイン付きでデプロイする
 - `vertfx-demo.yaml`: `vertfx` の `k8s/overlays/demo` を通常の Kustomize で同期する単体 Application
 
 ### シークレット管理
@@ -87,9 +88,9 @@ SOPS + Age による暗号化で全シークレットを Git 管理する。マ�
 | lb-1/2/3 | 211-213 | nuc-1 / server-2 / server-1 | 10.20.1.21-23 | 192.168.5.201-203 | HAProxy + keepalived + CoreDNS (VIP: 10.20.1.20 / 192.168.5.200) |
 | pg-cluster-1/2/3 | 241-243 | nuc-1 / server-2 / server-1 | 10.20.1.41-43 | - | PostgreSQL (Patroni, VIP なし。Headless Service `postgres.external-service` 経由でマルチホスト接続) |
 | swfs-cluster-1/2/3 | 261-263 | nuc-1 / server-2 / server-1 | 10.20.1.61-63 | - | SeaweedFS (VIP なし。Headless Service `minio.external-service` 経由で 3 台へ接続) |
-| egress-gateway | 220 | server-1 | 10.20.1.30 | 192.168.5.220 | .5.0/24 への Gateway (llama.cpp 中継 → 192.168.5.222:8080) |
+| egress-gateway | 220 | server-1 | 10.20.1.30 | 192.168.5.220 | .5.0/24 への Gateway (llama.cpp 中継 → 192.168.5.222:8080)。`device-farm-relay` (`10.20.1.30:8090`, k8s 全 6 ノードから許可) と `192.168.1.0/24` への静的経路 (`eth2` / ER605 `192.168.5.1` 経由) も担う |
 | chaos-monitor | 250 | server-2 | 10.20.1.250 | 192.168.5.250 | 外部監視 |
-| atelier | 252 | server-1 | 10.20.1.52 | 192.168.5.252 | エージェントと開発する作業場。Orca サーバー + autopilot5 (8c/16GB, zone-dev で管理)。出先からは既存の Tailscale 経由で LAN 側に入り、192.168.1.0/24 へは LAN 側 (ER605: 192.168.5.1) 経由の静的経路で出す |
+| atelier | 252 | server-1 | 10.20.1.52 | 192.168.5.252 | エージェントと開発する作業場。Orca サーバー + autopilot5 (8c/16GB, zone-dev で管理)。出先からは既存の Tailscale 経由で LAN 側に入り、192.168.1.0/24 へは LAN 側 (ER605: 192.168.5.1) 経由の静的経路で出す (`home-wifi-route.nix` は `nuage-device-farm` 通し確認後に別 PR で削除予定)。`dfarm`・`device-farm-token`・`pi_debug_ssh_key` を配置する |
 | bluray-extractor | 240 | server-2 (停止中) | 10.20.1.80 | 192.168.5.240 | MakeMKV リッピング VM |
 | mainframe | 290 | server-1 | 10.20.1.90 | - | MVS 3.8j (Hercules) のメインフレーム。TN3270 は lb の VIP `:3270` で中継 ([mainframe.md](./mainframe.md)) |
 

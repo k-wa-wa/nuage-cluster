@@ -49,6 +49,21 @@
       url = "github:k-wa-wa/cicerone3270";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+
+    # 実機予約・中継システム (nuage-device-farm)。
+    # egress-gateway の中継役 (relay) と policy.yaml、atelier の dfarm を提供する。
+    # 更新したら `nix flake update nuage-device-farm --flake ./nix` で取り込む。
+    nuage-device-farm = {
+      url = "github:k-wa-wa/nuage-device-farm";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+
+    # vertfx の Pi ログイン鍵 (secrets/pi-login-key.yaml、キー pi_debug_ssh_key) を
+    # atelier で再暗号化せずに sops-nix 経由で復号・配置するため flake = false で参照する。
+    vertfx = {
+      url = "github:k-wa-wa/vertfx";
+      flake = false;
+    };
   };
 
   outputs =
@@ -63,6 +78,8 @@
       nix-config,
       nuage-usage-ledger,
       cicerone3270,
+      nuage-device-farm,
+      vertfx,
       ...
     }:
     let
@@ -105,6 +122,8 @@
             homeModule = nix-config.homeModules.atelier;
             # 個人の共通ルール (日本語・失敗を隠さない など)。autopilot5 の共通ルールの後ろに足す。
             agentRules = nix-config.lib.agentRules;
+            nuageDeviceFarm = nuage-device-farm;
+            inherit vertfx;
           };
           modules = [
             autopilot5.nixosModules.autopilot5
@@ -236,6 +255,9 @@
 
         egress-gateway = nixpkgs.lib.nixosSystem {
           system = "x86_64-linux";
+          specialArgs = {
+            nuageDeviceFarm = nuage-device-farm;
+          };
           modules = [
             ./hosts/base-lxc/configuration.nix
             ./modules/common.nix
@@ -426,6 +448,38 @@
             atelierTestDefault.config.systemd.services.spiffe-helper-monitoring-bot-token.serviceConfig.ExecStartPre;
           prepPreview =
             atelierTestPreview.config.systemd.services.spiffe-helper-monitoring-bot-token.serviceConfig.ExecStartPre;
+          execDeviceFarm =
+            atelierDefault.config.systemd.services.spiffe-helper-device-farm-token.serviceConfig.ExecStart;
+          atelierDeviceFarmTest = atelierDefault.extendModules {
+            modules = [
+              {
+                services.nuage.spiffeHelpers.device-farm-token.outputDir =
+                  lib.mkForce "/tmp/spiffe-helper-device-farm-test";
+              }
+            ];
+          };
+          prepDeviceFarm =
+            atelierDeviceFarmTest.config.systemd.services.spiffe-helper-device-farm-token.serviceConfig.ExecStartPre;
+          deviceFarmEnv = atelierDefault.config.environment.variables;
+          deviceFarmUserExtra = atelierDefault.config.systemd.user.extraConfig;
+          orcaServeEnv = atelierDefault.config.systemd.user.services.orca-serve.environment;
+          atelierSystemPkgs = map (
+            p: p.pname or (p.name or "")
+          ) atelierDefault.config.environment.systemPackages;
+          piDebugSecret = atelierDefault.config.sops.secrets.pi_debug_ssh_key;
+          monitoringHelper = atelierDefault.config.services.nuage.spiffeHelpers.monitoring-bot-token;
+          deviceFarmHelper = atelierDefault.config.services.nuage.spiffeHelpers.device-farm-token;
+          egressGw = self.nixosConfigurations.egress-gateway;
+          relaySvc = egressGw.config.systemd.services.device-farm-relay;
+          relayEnv = relaySvc.environment;
+          relayUnitCfg = relaySvc.unitConfig;
+          relaySvcCfg = relaySvc.serviceConfig;
+          egressFwExtra = egressGw.config.networking.firewall.extraCommands;
+          egressRouteDropIn =
+            egressGw.config.environment.etc."systemd/network/eth2.network.d/10-home-wifi-route.conf".text;
+          egressHaproxy = egressGw.config.services.haproxy;
+          egressNameservers = egressGw.config.networking.nameservers;
+          egressRouteScript = egressGw.config.systemd.services.home-wifi-route.script;
         in
         {
           spiffe-helper-pkg = self.packages.x86_64-linux.spiffe-helper;
@@ -532,8 +586,440 @@
             [ "$(cat /tmp/spiffe-helper-test/monitoring-pwa.jwt)" = "PROD_JWT" ]
             [ ! -e /tmp/spiffe-helper-test/monitoring-pwa-preview.jwt ]
 
+            # 4. device-farm-token の分離・ACL・ExecStartPre・dfarm・環境変数・pi_debug_ssh_key
+            case "${execDeviceFarm}" in
+              *spiffe-helper-0.12.4/bin/spiffe-helper*) ;;
+              *) echo "unexpected device-farm spiffe-helper binary: ${execDeviceFarm}" >&2; exit 1 ;;
+            esac
+            df_helper_conf=$(printf '%s\n' "${execDeviceFarm}" | awk '{print $NF}')
+            grep -q 'jwt_audience = "device-farm"' "$df_helper_conf"
+            grep -q 'jwt_svid_file_name = "device-farm.jwt"' "$df_helper_conf"
+            grep -qxF 'a+ /run/device-farm-token - - - - u:nixos:--x,d:u:nixos:r--,d:m::r--' <(sed 's/^ *//' tmpfiles-rules)
+            ${lib.optionalString (builtins.elem "device-farm-token" nixosGroups) ''
+              echo "nixos must not be in device-farm-token group (use ACL instead)" >&2
+              exit 1
+            ''}
+            ${lib.optionalString (deviceFarmHelper.user == monitoringHelper.user) ''
+              echo "device-farm-token user must differ from monitoring-bot-token user" >&2
+              exit 1
+            ''}
+            ${lib.optionalString (deviceFarmHelper.group == monitoringHelper.group) ''
+              echo "device-farm-token group must differ from monitoring-bot-token group" >&2
+              exit 1
+            ''}
+            ${lib.optionalString (deviceFarmHelper.outputDir == monitoringHelper.outputDir) ''
+              echo "device-farm-token outputDir must differ from monitoring-bot-token outputDir" >&2
+              exit 1
+            ''}
+
+            mkdir -p /tmp/spiffe-helper-device-farm-test
+            printf 'DF_JWT' > /tmp/spiffe-helper-device-farm-test/device-farm.jwt
+            printf 'OTHER_JWT' > /tmp/spiffe-helper-device-farm-test/other.jwt
+            ${prepDeviceFarm}
+            [ "$(cat /tmp/spiffe-helper-device-farm-test/device-farm.jwt)" = "DF_JWT" ]
+            [ ! -e /tmp/spiffe-helper-device-farm-test/other.jwt ]
+
+            ${lib.optionalString (deviceFarmEnv.DEVICE_FARM_SERVER_URL != "https://device-farm.wpcapp.net") ''
+              echo "unexpected DEVICE_FARM_SERVER_URL: ${deviceFarmEnv.DEVICE_FARM_SERVER_URL}" >&2
+              exit 1
+            ''}
+            ${lib.optionalString
+              (deviceFarmEnv.DEVICE_FARM_JWT_FILE != "/run/device-farm-token/device-farm.jwt")
+              ''
+                echo "unexpected DEVICE_FARM_JWT_FILE: ${deviceFarmEnv.DEVICE_FARM_JWT_FILE}" >&2
+                exit 1
+              ''
+            }
+            cat > user-extra <<'USEREXTRA'
+            ${deviceFarmUserExtra}
+            USEREXTRA
+            grep -q 'DEVICE_FARM_SERVER_URL=https://device-farm.wpcapp.net' user-extra
+            grep -q 'DEVICE_FARM_JWT_FILE=/run/device-farm-token/device-farm.jwt' user-extra
+            ${lib.optionalString (orcaServeEnv.DEVICE_FARM_SERVER_URL != "https://device-farm.wpcapp.net") ''
+              echo "orca-serve missing DEVICE_FARM_SERVER_URL" >&2
+              exit 1
+            ''}
+            ${lib.optionalString (orcaServeEnv.DEVICE_FARM_JWT_FILE != "/run/device-farm-token/device-farm.jwt")
+              ''
+                echo "orca-serve missing DEVICE_FARM_JWT_FILE" >&2
+                exit 1
+              ''
+            }
+            ${lib.optionalString (!builtins.elem "dfarm" atelierSystemPkgs) ''
+              echo "dfarm package missing from atelier environment.systemPackages" >&2
+              exit 1
+            ''}
+            ${lib.optionalString (piDebugSecret.sopsFile != "${vertfx}/secrets/pi-login-key.yaml") ''
+              echo "unexpected pi_debug_ssh_key sopsFile: ${toString piDebugSecret.sopsFile}" >&2
+              exit 1
+            ''}
+            ${lib.optionalString (piDebugSecret.key != "pi_debug_ssh_key") ''
+              echo "unexpected pi_debug_ssh_key key: ${piDebugSecret.key}" >&2
+              exit 1
+            ''}
+            ${lib.optionalString (piDebugSecret.owner != "nixos") ''
+              echo "unexpected pi_debug_ssh_key owner: ${piDebugSecret.owner}" >&2
+              exit 1
+            ''}
+            ${lib.optionalString (piDebugSecret.mode != "0400") ''
+              echo "unexpected pi_debug_ssh_key mode: ${piDebugSecret.mode}" >&2
+              exit 1
+            ''}
+
             mkdir -p "$out"
             touch "$out/passed"
+          '';
+          egress-gateway-device-farm-regression =
+            pkgs.runCommand "egress-gateway-device-farm-regression" { }
+              ''
+                set -euo pipefail
+
+                # 1. device-farm-relay.service の環境変数・POLICY_CONFIG_PATH・ユーザー・StartLimit・権限制限
+                ${lib.optionalString (relayEnv.LISTEN_ADDR != "10.20.1.30:8090") ''
+                  echo "unexpected LISTEN_ADDR: ${relayEnv.LISTEN_ADDR}" >&2
+                  exit 1
+                ''}
+                ${lib.optionalString (relayEnv.POLICY_CONFIG_PATH != "${nuage-device-farm}/config/policy.yaml") ''
+                  echo "unexpected POLICY_CONFIG_PATH: ${relayEnv.POLICY_CONFIG_PATH}" >&2
+                  exit 1
+                ''}
+                ${lib.optionalString (relayEnv.SPIFFE_JWKS_URL != "https://spire-oidc.wpcapp.net/keys") ''
+                  echo "unexpected SPIFFE_JWKS_URL: ${relayEnv.SPIFFE_JWKS_URL}" >&2
+                  exit 1
+                ''}
+                ${lib.optionalString (relayEnv.SPIFFE_JWT_AUDIENCE != "device-farm-relay") ''
+                  echo "unexpected SPIFFE_JWT_AUDIENCE: ${relayEnv.SPIFFE_JWT_AUDIENCE}" >&2
+                  exit 1
+                ''}
+                ${lib.optionalString
+                  (relayEnv.ALLOWED_SERVER_SPIFFE_IDS != "spiffe://nuage/ns/nuage-device-farm/sa/device-farm-server")
+                  ''
+                    echo "unexpected ALLOWED_SERVER_SPIFFE_IDS: ${relayEnv.ALLOWED_SERVER_SPIFFE_IDS}" >&2
+                    exit 1
+                  ''
+                }
+                ${lib.optionalString (relayEnv.MDNS_SCAN_CIDR != "192.168.1.0/24") ''
+                  echo "unexpected MDNS_SCAN_CIDR: ${relayEnv.MDNS_SCAN_CIDR}" >&2
+                  exit 1
+                ''}
+                ${lib.optionalString (relayEnv.NETWORK_NAME != "lan") ''
+                  echo "unexpected NETWORK_NAME: ${relayEnv.NETWORK_NAME}" >&2
+                  exit 1
+                ''}
+                ${lib.optionalString (relayUnitCfg.StartLimitIntervalSec != 60) ''
+                  echo "unexpected StartLimitIntervalSec: ${toString relayUnitCfg.StartLimitIntervalSec}" >&2
+                  exit 1
+                ''}
+                ${lib.optionalString (relayUnitCfg.StartLimitBurst != 5) ''
+                  echo "unexpected StartLimitBurst: ${toString relayUnitCfg.StartLimitBurst}" >&2
+                  exit 1
+                ''}
+                ${lib.optionalString
+                  (relaySvcCfg.User != "device-farm-relay" || relaySvcCfg.Group != "device-farm-relay")
+                  ''
+                    echo "unexpected User/Group: ${relaySvcCfg.User}/${relaySvcCfg.Group}" >&2
+                    exit 1
+                  ''
+                }
+                ${lib.optionalString
+                  (
+                    !(relaySvcCfg.NoNewPrivileges or false)
+                    || (relaySvcCfg.ProtectSystem or "") != "strict"
+                    || !(relaySvcCfg.ProtectHome or false)
+                    || !(relaySvcCfg.PrivateTmp or false)
+                    || !(relaySvcCfg.PrivateDevices or false)
+                    || !(relaySvcCfg.ProtectKernelTunables or false)
+                    || !(relaySvcCfg.ProtectKernelModules or false)
+                    || !(relaySvcCfg.ProtectControlGroups or false)
+                    || (relaySvcCfg.ProtectProc or "") != "invisible"
+                    || (relaySvcCfg.ProcSubset or "") != "pid"
+                    || !(relaySvcCfg.MemoryDenyWriteExecute or false)
+                    || (relaySvcCfg.CapabilityBoundingSet or null) != ""
+                    || (relaySvcCfg.AmbientCapabilities or null) != ""
+                    || (relaySvcCfg.UMask or "") != "0077"
+                  )
+                  ''
+                    echo "device-farm-relay hardening settings mismatch" >&2
+                    exit 1
+                  ''
+                }
+
+                # 2. iptables 規則 (k8s 全 6 ノード -> 10.20.1.30:8090 と mDNS 応答のみ許可、無制限開放なし)
+                cat > fw-extra <<'FWEXTRA'
+                ${egressFwExtra}
+                FWEXTRA
+                for ip in 10.20.1.11 10.20.1.12 10.20.1.13 10.20.1.16 10.20.1.17 10.20.1.18; do
+                  grep -qxF "iptables -A nixos-fw -p tcp -s $ip -d 10.20.1.30 --dport 8090 -j nixos-fw-accept" <(sed 's/^ *//' fw-extra)
+                done
+                grep -qxF "iptables -A nixos-fw -p udp -s 192.168.1.0/24 --sport 5353 -d 192.168.5.220 --dport 32768:60999 -j nixos-fw-accept" <(sed 's/^ *//' fw-extra)
+                ${lib.optionalString (builtins.elem 8090 egressGw.config.networking.firewall.allowedTCPPorts) ''
+                  echo "port 8090 must not be globally opened in allowedTCPPorts" >&2
+                  exit 1
+                ''}
+                ${lib.optionalString (builtins.elem 5353 egressGw.config.networking.firewall.allowedUDPPorts) ''
+                  echo "port 5353 must not be globally opened in allowedUDPPorts" >&2
+                  exit 1
+                ''}
+
+                # 3. home-wifi-route の drop-in 先と内容
+                cat > route-dropin <<'DROPIN'
+                ${egressRouteDropIn}
+                DROPIN
+                grep -qxF 'Destination=192.168.1.0/24' route-dropin
+                grep -qxF 'Gateway=192.168.5.1' route-dropin
+                cat > route-script <<'ROUTESCRIPT'
+                ${egressRouteScript}
+                ROUTESCRIPT
+                grep -q '/etc/systemd/network/eth2.network' route-script
+                grep -q 'dev eth2' route-script
+
+                # 4. haproxy と nameservers が変更されていないこと
+                ${lib.optionalString (!egressHaproxy.enable) ''
+                  echo "haproxy must remain enabled" >&2
+                  exit 1
+                ''}
+                ${lib.optionalString (egressHaproxy.config != builtins.readFile ./hosts/egress-gateway/haproxy.cfg)
+                  ''
+                    echo "haproxy config must not change" >&2
+                    exit 1
+                  ''
+                }
+                ${lib.optionalString (egressNameservers != [ "8.8.8.8" ]) ''
+                  echo "egress-gateway nameservers must remain [ \"8.8.8.8\" ]" >&2
+                  exit 1
+                ''}
+
+                mkdir -p "$out"
+                touch "$out/passed"
+              '';
+        };
+
+      # CI ランナーの KVM 有無に依存させないため、NixOS VM 試験は checks 外に置く。
+      legacyPackages.x86_64-linux.egress-gateway-device-farm-vm-test =
+        let
+          pkgs = nixpkgs.legacyPackages.x86_64-linux;
+          lib = nixpkgs.lib;
+        in
+        pkgs.testers.runNixOSTest {
+          name = "egress-gateway-device-farm-vm-test";
+          nodes = {
+            gw = {
+              imports = [ ./hosts/egress-gateway/device-farm-relay.nix ];
+              _module.args.nuageDeviceFarm = nuage-device-farm;
+              networking = {
+                useDHCP = false;
+                firewall = {
+                  enable = true;
+                  checkReversePath = "strict";
+                };
+                nftables.enable = false;
+                interfaces = {
+                  # runNixOSTest の既定 192.168.<vlan>.<n>/24 を外し、本番と同じアドレス体系だけで検証する。
+                  eth1.ipv4.addresses = lib.mkForce [
+                    {
+                      address = "10.20.1.30";
+                      prefixLength = 24;
+                    }
+                  ];
+                  eth2.ipv4 = {
+                    addresses = lib.mkForce [
+                      {
+                        address = "192.168.5.220";
+                        prefixLength = 24;
+                      }
+                    ];
+                    routes = [
+                      {
+                        address = "192.168.1.0";
+                        prefixLength = 24;
+                        via = "192.168.5.1";
+                      }
+                    ];
+                  };
+                };
+              };
+              boot.kernel.sysctl."net.ipv4.ip_nonlocal_bind" = 1;
+              virtualisation.vlans = [
+                1
+                2
+              ];
+              environment.systemPackages = [ pkgs.python3 ];
+            };
+
+            client = {
+              networking = {
+                useDHCP = false;
+                firewall.enable = false;
+                interfaces = {
+                  eth1.ipv4.addresses = lib.mkForce [
+                    {
+                      address = "10.20.1.16";
+                      prefixLength = 24;
+                    }
+                    {
+                      address = "10.20.1.52";
+                      prefixLength = 24;
+                    }
+                    {
+                      address = "10.20.1.21";
+                      prefixLength = 24;
+                    }
+                  ];
+                  eth2.ipv4.addresses = lib.mkForce [
+                    {
+                      address = "192.168.5.100";
+                      prefixLength = 24;
+                    }
+                    {
+                      address = "192.168.5.1";
+                      prefixLength = 24;
+                    }
+                  ];
+                };
+              };
+              virtualisation.vlans = [
+                1
+                2
+              ];
+              environment.systemPackages = [ pkgs.python3 ];
+            };
+          };
+
+          testScript = ''
+            start_all()
+            gw.wait_for_unit("multi-user.target")
+            client.wait_for_unit("multi-user.target")
+            gw.wait_for_unit("device-farm-relay.service")
+            gw.wait_for_open_port(8090, "10.20.1.30")
+
+            # 1. device-farm-relay.service の実行ユーザーと権限制限を確認する
+            user = gw.succeed("systemctl show -p User --value device-farm-relay.service").strip()
+            assert user == "device-farm-relay", f"unexpected user: {user}"
+            props = gw.succeed(
+                "systemctl show device-farm-relay.service "
+                "-p NoNewPrivileges -p ProtectSystem -p ProtectProc -p ProcSubset "
+                "-p MemoryDenyWriteExecute -p CapabilityBoundingSet -p AmbientCapabilities "
+                "-p StartLimitIntervalUSec -p StartLimitBurst"
+            )
+            for expected in [
+                "NoNewPrivileges=yes",
+                "ProtectSystem=strict",
+                "ProtectProc=invisible",
+                "ProcSubset=pid",
+                "MemoryDenyWriteExecute=yes",
+                "CapabilityBoundingSet=",
+                "AmbientCapabilities=",
+                "StartLimitIntervalUSec=1min",
+                "StartLimitBurst=5",
+            ]:
+              assert expected in props, f"missing {expected} in:\n{props}"
+
+            # 2. TCP 8090: k8s ノード (10.20.1.16) からのみ到達でき、他 SDN/LAN からは落ちる
+            client.succeed(
+                "python3 - <<'EOF'\n"
+                "import socket\n"
+                "s = socket.socket()\n"
+                "s.settimeout(3)\n"
+                "s.bind(('10.20.1.16', 0))\n"
+                "s.connect(('10.20.1.30', 8090))\n"
+                "s.sendall(b'GET / HTTP/1.0\\r\\nHost: test\\r\\n\\r\\n')\n"
+                "data = s.recv(128)\n"
+                "assert data.startswith(b'HTTP/'), data\n"
+                "s.close()\n"
+                "EOF\n"
+            )
+            for blocked_src in ["10.20.1.52", "10.20.1.21", "192.168.5.100"]:
+              client.succeed(
+                  "python3 - <<'EOF'\n"
+                  "import socket\n"
+                  "s = socket.socket()\n"
+                  "s.settimeout(2)\n"
+                  f"s.bind(('{blocked_src}', 0))\n"
+                  "failed = False\n"
+                  "try:\n"
+                  "    s.connect(('10.20.1.30', 8090))\n"
+                  "except OSError:\n"
+                  "    failed = True\n"
+                  f"assert failed, 'unexpectedly connected from {blocked_src}'\n"
+                  "EOF\n"
+              )
+
+            # 3. UDP mDNS 応答 (conntrack なし): 192.168.1.125:5353 -> 192.168.5.220:40000 のみ通過
+            gw.succeed(
+                "cat > /tmp/udp_recv.py <<'EOF'\n"
+                "import socket, time\n"
+                "s40000 = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)\n"
+                "s40000.bind(('192.168.5.220', 40000))\n"
+                "s40000.settimeout(3.0)\n"
+                "s5353 = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)\n"
+                "s5353.bind(('192.168.5.220', 5353))\n"
+                "s5353.settimeout(1.5)\n"
+                "with open('/tmp/udp_ready', 'w') as f: f.write('ok')\n"
+                "def recv_one(sock, timeout=None):\n"
+                "    if timeout is not None:\n"
+                "        sock.settimeout(timeout)\n"
+                "    try:\n"
+                "        data, addr = sock.recvfrom(1024)\n"
+                "        return f'{addr[0]}:{addr[1]}:{data.decode()}'\n"
+                "    except socket.timeout:\n"
+                "        return 'TIMEOUT'\n"
+                "with open('/tmp/udp_results', 'w') as f:\n"
+                "    f.write('40000_allowed=' + recv_one(s40000, 3.0) + '\\n')\n"
+                "    f.write('40000_blocked=' + recv_one(s40000, 1.5) + '\\n')\n"
+                "    f.write('5353_blocked=' + recv_one(s5353, 1.5) + '\\n')\n"
+                "EOF\n"
+                "rm -f /tmp/udp_ready /tmp/udp_results\n"
+                "python3 /tmp/udp_recv.py >/tmp/udp.log 2>&1 </dev/null &\n"
+            )
+            gw.wait_for_file("/tmp/udp_ready")
+
+            # client -> gw への 192.168.5.220 向け送信が eth2 を通ることを確認し、3 パケット送る
+            client.succeed("ip addr replace 192.168.1.125/32 dev lo")
+            client.succeed(
+                "python3 - <<'EOF'\n"
+                "import socket, time\n"
+                "def send(src_ip, src_port, dst_port, payload):\n"
+                "    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)\n"
+                "    s.bind((src_ip, src_port))\n"
+                "    s.sendto(payload, ('192.168.5.220', dst_port))\n"
+                "    s.close()\n"
+                "send('192.168.1.125', 5353, 40000, b'allow')\n"
+                "time.sleep(0.3)\n"
+                "send('192.168.5.100', 5353, 40000, b'deny_src')\n"
+                "time.sleep(0.3)\n"
+                "send('192.168.1.125', 5353, 5353, b'deny_dst')\n"
+                "EOF\n"
+            )
+
+            gw.wait_until_succeeds("grep -q 5353_blocked /tmp/udp_results", timeout=15)
+            results = gw.succeed("cat /tmp/udp_results")
+            assert "40000_allowed=192.168.1.125:5353:allow" in results, results
+            assert "40000_blocked=TIMEOUT" in results, results
+            assert "5353_blocked=TIMEOUT" in results, results
+
+            # 4. 必須環境変数の欠落時に非 0 終了し、StartLimit (60s/5回) 到達で failed かつ degraded になる
+            gw.succeed(
+                "mkdir -p /run/systemd/system/device-farm-relay.service.d\n"
+                "cat > /run/systemd/system/device-farm-relay.service.d/missing-env.conf <<'EOF'\n"
+                "[Service]\n"
+                "UnsetEnvironment=POLICY_CONFIG_PATH\n"
+                "EOF\n"
+                "systemctl daemon-reload\n"
+                "systemctl reset-failed device-farm-relay.service\n"
+                "systemctl restart --no-block device-farm-relay.service\n"
+            )
+            gw.wait_until_succeeds(
+                "test \"$(systemctl show -p ActiveState --value device-farm-relay.service)\" = failed",
+                timeout=60,
+            )
+            fail_props = gw.succeed(
+                "systemctl show device-farm-relay.service -p ActiveState -p SubState -p Result -p ExecMainStatus -p NRestarts"
+            )
+            assert "ActiveState=failed" in fail_props, fail_props
+            assert "Result=start-limit-hit" in fail_props, fail_props
+            assert "ExecMainStatus=1" in fail_props, fail_props
+            state = gw.succeed("systemctl is-system-running || true").strip()
+            assert state == "degraded", f"expected degraded, got: {state}"
           '';
         };
 

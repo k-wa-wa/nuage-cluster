@@ -2,7 +2,9 @@
 
 {
   imports = [
+    ./device-farm-relay.nix
     ./haproxy.nix
+    ./home-wifi-route.nix
   ];
 
   networking = {

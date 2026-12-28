@@ -88,6 +88,8 @@ in
     environment = {
       inherit (config.environment.variables)
         CHROMIUM_PATH
+        DEVICE_FARM_JWT_FILE
+        DEVICE_FARM_SERVER_URL
         PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD
         ;
       ORCA_USER_DATA_PATH = "%h/.config/orca";
