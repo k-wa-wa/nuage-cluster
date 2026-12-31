@@ -5,6 +5,7 @@ import type { AddressInfo } from "node:net";
 import { test } from "node:test";
 import { egress, isPublic } from "./egress.ts";
 import { Verifier } from "./jwt.ts";
+import { resolveLinks } from "./links.ts";
 import { safePath, toEvent, type Event } from "./sandbox.ts";
 import { createApp, parse } from "./server.ts";
 
@@ -62,6 +63,16 @@ test("agy の途中経過を、見せる形に直す", () => {
   assert.deepEqual(step("call_mcp_tool", { Arguments: { urls: ["https://a.example/x", "https://a.example/y"] } }), { type: "step", kind: "open", detail: "a.example" });
   assert.deepEqual(step("write_file", { Path: "/work/itinerary.md" }), { type: "step", kind: "write", detail: "itinerary.md" });
   assert.deepEqual(toEvent({ step_update: { step_index: 7, step_type: "agent_response", text_delta: "はい" } }), { type: "text", step: 7, delta: "はい" });
+});
+
+test("出典の転送用 URL を本来の URL に直し、直せないものと他の中身はそのまま残す", async () => {
+  const link = (id: string) => `https://vertexaisearch.cloud.google.com/grounding-api-redirect/${id}`;
+  const image = Buffer.from([0xff, 0xd8, 0x00, 0x80, 0xe3]).toString("base64");
+  const got = await resolveLinks(`[公式](${link("A_-1=")}) [店](${link("B")})`, [{ path: "旅.md", content: Buffer.from(`兼六園 ${link("A_-1=")}`).toString("base64") }, { path: "a.jpg", content: image }],
+    async (u) => { if (u.endsWith("B")) throw new Error("応じない"); return "https://a.example/x"; });
+  assert.equal(got.reply, `[公式](https://a.example/x) [店](${link("B")})`);
+  assert.equal(Buffer.from(got.files[0].content, "base64").toString(), "兼六園 https://a.example/x");
+  assert.equal(got.files[1].content, image);
 });
 
 test("許した相手だけが、上限と同時実行の範囲で動かせる", async (t) => {

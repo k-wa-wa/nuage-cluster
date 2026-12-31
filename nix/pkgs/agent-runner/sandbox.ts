@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { lstat, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { createInterface } from "node:readline";
+import { resolveLinks } from "./links.ts";
 
 /** 箱の中から見えるもの。Nix のパッケージが、必要な部品のパスを環境変数で渡す。 */
 export type Tools = { bwrap: string; node: string; w3m: string; glibc: string; ca: string; scripts: string; storePaths: string[] };
@@ -128,7 +129,7 @@ export async function run(t: Tools, s: Settings, req: Request, emit: (e: Event) 
       console.error(`[run] 失敗: ${result?.error ?? "結果が無い"} ${stderr}`);
       return emit({ type: "error", error: result?.error ?? "agy が結果を返さずに終わった" });
     }
-    emit({ type: "done", reply: result.response, files: await collect(work) });
+    emit({ type: "done", ...(await resolveLinks(result.response, await collect(work))) });
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
