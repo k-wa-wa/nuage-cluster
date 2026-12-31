@@ -174,8 +174,8 @@ resource "cloudflare_ruleset" "honeytrap_bypass" {
 
 # Bot Fight Mode と AI クローラーのブロックを無効化する
 # Free プランの Bot Fight Mode はホスト単位で skip できないため、ゾーン全体で OFF にする。
-# proxied = true なのは囮ドメインの CNAME だけ（`*` は proxied = false）なので、
-# ゾーン全体の設定でも実際に影響を受けるのはハニーポットのみである。
+# 影響を受けるのは proxied = true のレコード、つまり囮ドメインと tabi (tabi.tf) である（`*` は proxied = false）。
+# tabi には Bot 対策が効かないので、アプリ側の招待リンクと参加者の確認で守る。
 resource "cloudflare_bot_management" "honeytrap_bypass" {
   zone_id            = local.zone_id
   fight_mode         = false
