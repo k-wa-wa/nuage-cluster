@@ -6,7 +6,8 @@
   request_timeout: 600
 
 .sakura_params: &sakura_params
-  model: openai/preview/Kimi-K2.6
+  # プレビュー版は予告なく終わることがある。終わると auto の切り替え先も止まる
+  model: openai/preview/Kimi-K2.7-Code
   api_base: https://api.ai.sakura.ad.jp/v1
   api_key: os.environ/SAKURA_API_KEY
   request_timeout: 120
@@ -36,15 +37,24 @@ model_list:
   #    gemini が失敗したときに sakura へ替えるのは、途中の記録を巻き戻せる tabi 側で行う
   - model_name: tabi/gemini
     litellm_params:
-      model: gemini/gemini-helium
+      # 無料枠で安定して返るモデルを使う (Helium と 3.8 Flash は、混雑のエラーや無応答が多かった)
+      model: gemini/gemini-3.5-flash-lite
       api_key: os.environ/GEMINI_API_KEY
       request_timeout: 120
+      # 無応答のまま待たせず、早めに次のモデルへ替えさせる
+      stream_timeout: 25
       drop_params: true
   # openai/ だと /v1/messages が、さくらに無い Responses API へ変換されるため hosted_vllm/ を使う
   - model_name: tabi/sakura
     litellm_params:
       <<: *sakura_params
-      model: hosted_vllm/preview/Kimi-K2.6
+      model: hosted_vllm/preview/Kimi-K2.7-Code
+      drop_params: true
+  # プレビュー版は予告なく終わることがあるので、画像とツールに対応した別のモデルを予備に置く
+  - model_name: tabi/sakura-2
+    litellm_params:
+      <<: *sakura_params
+      model: hosted_vllm/preview/GLM-5.3-Flash
       drop_params: true
 
 router_settings:
@@ -68,6 +78,7 @@ router_settings:
       RateLimitErrorRetries: 0
       InternalServerErrorRetries: 0
     tabi/sakura: *tabi_retry_policy
+    tabi/sakura-2: *tabi_retry_policy
 
 litellm_settings:
   telemetry: false
