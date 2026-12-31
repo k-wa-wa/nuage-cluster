@@ -44,7 +44,13 @@ model_list:
   - model_name: tabi/sakura
     litellm_params:
       <<: *sakura_params
-      model: hosted_vllm/preview/Kimi-K2.6
+      model: hosted_vllm/preview/Kimi-K2.7-Code
+      drop_params: true
+  # プレビュー版は予告なく終わることがあるので、画像とツールに対応した別のモデルを予備に置く
+  - model_name: tabi/sakura-2
+    litellm_params:
+      <<: *sakura_params
+      model: hosted_vllm/preview/GLM-5.3-Flash
       drop_params: true
 
 router_settings:
@@ -68,6 +74,7 @@ router_settings:
       RateLimitErrorRetries: 0
       InternalServerErrorRetries: 0
     tabi/sakura: *tabi_retry_policy
+    tabi/sakura-2: *tabi_retry_policy
 
 litellm_settings:
   telemetry: false
