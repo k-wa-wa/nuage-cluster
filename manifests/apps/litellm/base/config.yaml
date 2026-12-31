@@ -32,6 +32,21 @@ model_list:
       <<: *sakura_params
       order: 2
 
+  # 4. tabi (旅行サポートアプリ) 用。Claude Agent SDK が Anthropic 互換 API (/v1/messages) で呼ぶ。
+  #    gemini が失敗したときに sakura へ替えるのは、途中の記録を巻き戻せる tabi 側で行う
+  - model_name: tabi/gemini
+    litellm_params:
+      model: gemini/gemini-helium
+      api_key: os.environ/GEMINI_API_KEY
+      request_timeout: 120
+      drop_params: true
+  # openai/ だと /v1/messages が、さくらに無い Responses API へ変換されるため hosted_vllm/ を使う
+  - model_name: tabi/sakura
+    litellm_params:
+      <<: *sakura_params
+      model: hosted_vllm/preview/Kimi-K2.6
+      drop_params: true
+
 router_settings:
   routing_strategy: simple-shuffle
   num_retries: 3
@@ -45,6 +60,14 @@ router_settings:
       ServiceUnavailableErrorRetries: 0
       TimeoutErrorRetries: 0
       RateLimitErrorRetries: 0
+    # 再試行は tabi 側が次のモデルで行う。無料枠の上限に当たったとき、ここで待たせない
+    tabi/gemini: &tabi_retry_policy
+      DefaultRetries: 0
+      ServiceUnavailableErrorRetries: 0
+      TimeoutErrorRetries: 0
+      RateLimitErrorRetries: 0
+      InternalServerErrorRetries: 0
+    tabi/sakura: *tabi_retry_policy
 
 litellm_settings:
   telemetry: false

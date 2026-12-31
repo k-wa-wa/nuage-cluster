@@ -32,5 +32,6 @@ resources:
   - cluster-spiffe-id-chat-bot.yaml
   - cluster-spiffe-id-pechka-tech-feed.yaml
   - cluster-spiffe-id-device-farm-server.yaml
+  - cluster-spiffe-id-tabi.yaml
   - cluster-static-entry-atelier-bot.yaml
   - cluster-static-entry-atelier-device-farm.yaml

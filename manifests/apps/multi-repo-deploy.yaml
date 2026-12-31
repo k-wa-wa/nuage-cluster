@@ -24,6 +24,9 @@ spec:
       - appName: pechka
         url: https://github.com/k-wa-wa/pechka.git
         revision: HEAD
+      - appName: tabi
+        url: https://github.com/k-wa-wa/tabi
+        revision: HEAD
   template:
     metadata:
       name: '{{appName}}-app'

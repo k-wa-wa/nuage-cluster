@@ -106,6 +106,15 @@ static_resources:
                                     value:
                                       string_match:
                                         exact: "spiffe://nuage/ns/pechka/sa/tech-feed-collect"
+                              - sourced_metadata:
+                                  metadata_matcher:
+                                    filter: envoy.filters.http.jwt_authn
+                                    path:
+                                      - key: spiffe_jwt
+                                      - key: sub
+                                    value:
+                                      string_match:
+                                        exact: "spiffe://nuage/ns/tabi/sa/tabi"
                   - name: envoy.filters.http.router
                     typed_config:
                       "@type": type.googleapis.com/envoy.extensions.filters.http.router.v3.Router
