@@ -33,7 +33,7 @@ bash docs/decisions/2027-01-01-spire-datastore-auth/verify.sh
 | :-- | :-- | :-- | :-- |
 | Postgres | X.509-SVID mTLS 接続と CN の決まり方 | できた | `spire-server entry create -dns` の先頭の値が `Subject CN` に入る（アンダースコア可、未指定時は CN なし）。`pg_ident.conf` で役へ写像してパスワード無しで接続できた |
 | Postgres | アプリ A からアプリ B / `pechka` / `postgres` の役・DB への遮断 | 条件つき | `hostssl all +spiffe_apps` だと `PUBLIC` に `CONNECT` が残る `pechka` DB 等へ接続できてしまう。`hostssl sameuser +spiffe_apps ... cert map=spiffe` と `host all +spiffe_apps ... reject` にすれば役・DB とも拒否できた |
-| Postgres | 別の役を名乗れないか（なりすまし耐性） | 条件つき | 呼び出し元は Workload API から DNS/CN を指定できないが、`ClusterSPIFFEID` の `dnsNameTemplates` に Pod が変更可能なラベル等を使わないことが前提である |
+| Postgres | 別の役を名乗れないか（なりすまし耐性） | 条件つき | 呼び出し元は Workload API から DNS/CN を指定できないが、`className: nuage` は誰でも書ける値で権限の境界ではない。`ClusterSPIFFEID`・`ClusterStaticEntry` を禁じ配布先 namespace を絞った専用 `AppProject` と、`dnsNameTemplates` に Pod が変更可能なラベル等を使わないことが前提である |
 | Postgres | 短期証明書の更新後の接続（`psql`） | できた | 期限切れの証明書は拒否され、再取得した証明書で新規接続が成功した |
 | Postgres | Node `pg` / Go `pgx` での証明書更新 | できた（手動実測） | `pg` `8.23.1` は `ssl` の `cert` / `key` を getter にすれば同一 `Pool` のまま更新された。`pgx` `v5.14.1` は `GetClientCertificate` と `HealthCheckPeriod` の設定で同一 `pgxpool` のまま更新された（`verify.sh` 外で手動実測） |
 | Postgres | 既存 `pechka` (`md5`) との共存 | 条件つき | `hostssl sameuser +spiffe_apps ... cert map=spiffe` のように対象ロールを絞れば `sslmode=disable` / `require` 両方が維持される。`hostssl all all ... cert` にすると `pechka` の `sslmode=require` が壊れる |
@@ -109,8 +109,11 @@ spiffe      /^app-rot\.app-rot\.pg\.nuage\.internal$         app_rot
      - 別 CA で自己署名した偽証明書（同一 CN=`app-a.app-a.pg.nuage.internal`）(rc=2): `SSL error: tlsv1 alert unknown ca`
 3. **別役なりすましの穴: 条件つき**
    - Workload API の呼び出し元は自分で `-dns` / CN を指定できない。
-   - 本番の `manifests/apps/spire/base/values.yaml` は `controllerManager.className: nuage` / `watchClassless: false` であり、`ClusterSPIFFEID` はクラスタ管理者（`nuage-cluster`）が管理する。
-   - ただし `ClusterSPIFFEID` の `dnsNameTemplates` に **Pod 作成者が書き換えられるフィールド**（`.PodMeta.Labels` や `.PodMeta.Annotations` 等）を使うと、別 Pod がそのラベルを付けて同じ CN を取得できてしまう。テンプレートには `.PodMeta.Namespace` と `.PodSpec.ServiceAccountName`、または `namespaceSelector` で閉じた固定文字列だけを使う必要がある。
+   - ただし、本番の `manifests/apps/spire/base/values.yaml` の `controllerManager.className: nuage` / `watchClassless: false` は **誰でも書ける値であり、権限の境界ではない**。
+   - 現状の `manifests/apps/multi-repo-deploy.yaml` はアプリの各リポジトリを `project: default` で自動同期しており、リポジトリ内の `AppProject` 宣言は `manifests/apps/preview-project.yaml` だけである（`default` を絞る宣言はリポジトリに無い）。
+   - `nuage-apps` を同じ `project: default` で載せると、`nuage-apps` へマージできる人は `className: nuage` と `dnsNameTemplates: ["app-b.app-b.pg.nuage.internal"]` の `ClusterSPIFFEID` を置いて `app_b` の役を取れる。`spiffeIDTemplate` も書けるため、SeaweedFS の `oidc:sub` も同様に破られる。
+   - したがって、アプリ側のリポジトリには **`ClusterSPIFFEID`・`ClusterStaticEntry` を禁じ、配布先の namespace を絞った専用 `AppProject`** を割り当てる必要がある。
+   - さらに、`nuage-cluster` 側の `ClusterSPIFFEID` でも、`dnsNameTemplates` に **Pod 作成者が書き換えられるフィールド**（`.PodMeta.Labels` や `.PodMeta.Annotations` 等）を使わず、`.PodMeta.Namespace` と `.PodSpec.ServiceAccountName`、または `namespaceSelector` で閉じた固定文字列だけを使う必要がある。
    - 本番 `helm-charts-hardened` `spire` `0.31.0` の `spire-controller-manager` で `dnsNameTemplates` の配列順がそのまま entry の `dnsNames` 順になるかは、本番反映前に確認する。
 4. **証明書の更新（`psql` は `verify.sh`、Node `pg` / Go `pgx` は手動実測）: できた**
    - `verify.sh` では更新確認専用の `app_rot`（`x509SVIDTTL 20`、SPIRE の `notBefore` 10 秒前倒しにより有効期間 30 秒）を 35 秒待って確認した。
@@ -188,11 +191,13 @@ SPIRE の ID による PostgreSQL 15・SeaweedFS 4.36 の分離接続は、**条
 1. PostgreSQL の `pg_hba.conf` で `hostssl sameuser +spiffe_apps ... cert map=spiffe` と `host all +spiffe_apps ... reject` を `md5` の前に置き、`pechka` の `md5` 接続維持と `pechka` / `postgres` DB への遮断を両立すること。
 2. SeaweedFS の `iam.json` で `issuer` を本番既存の `"https://oidc-discovery.nuage"`、`jwksUri` を `"https://spire-oidc.wpcapp.net/keys"` に合わせ、各ロールに `Principal.Federated` と `oidc:sub` を含む `trustPolicy` を書くこと（`spire-server` の変更は不要）。
 3. アプリの namespace に PG15 の `CREATEROLE` や SeaweedFS の `admin` 鍵を置かず、払い出しは基盤側（NixOS / 基盤 Job）で宣言的に行うこと。
+4. アプリ側のリポジトリ（`nuage-apps` 等）を Argo CD へ載せる際は、`project: default` を使わず、`ClusterSPIFFEID`・`ClusterStaticEntry` の作成を禁じて配布先 namespace を絞った専用 `AppProject` を割り当てること。
 
 ### 本番へ入れるときに変えるファイル
 
 | ファイル | 変更内容 |
 | :-- | :-- |
+| `manifests/apps/multi-repo-deploy.yaml`・専用 `AppProject` | アプリリポジトリを `project: default` から切り離し、`ClusterSPIFFEID`・`ClusterStaticEntry` を禁じて配布先 namespace を絞った専用 `AppProject` を割り当てる |
 | `manifests/apps/spire/base/cluster-spiffe-id-<app>.yaml` | アプリごとに `ClusterSPIFFEID`（`dnsNameTemplates: ["{{ .PodSpec.ServiceAccountName }}.{{ .PodMeta.Namespace }}.pg.nuage.internal"]` 等、Pod が改変不能なフィールドのみ）を追加する（`manifests/apps/spire/base/values.yaml` の変更は不要） |
 | `nix/hosts/postgres-cluster/patroni.nix` | `ssl = on`、`ssl_cert_file`、`ssl_key_file`、`ssl_ca_file`（SPIRE ルート CA）、`pg_ident.conf`、`hostssl sameuser +spiffe_apps ... cert map=spiffe`、`host all +spiffe_apps ... reject` を追加する（既存クラスタのため DCS 側の `pg_hba` 反映手順が必要。`bootstrap.pg_hba` の変更だけでは既存クラスタに反映されない） |
 | `nix/hosts/postgres-cluster/`（払い出しユニット） | 宣言リストから不足する役・DB だけを作るローカル冪等 oneshot サービスを追加する |
@@ -205,11 +210,12 @@ SPIRE の ID による PostgreSQL 15・SeaweedFS 4.36 の分離接続は、**条
 | 対象 | `pechka` への影響 | 再起動の要否 |
 | :-- | :-- | :-- |
 | `spire-server` | 変更なし（既存の `jwt_issuer: https://oidc-discovery.nuage` をそのまま使う） | 不要 |
-| `pg-cluster-{1,2,3}` | `pg_hba.conf` を `hostssl sameuser +spiffe_apps ... cert map=spiffe` + `host all +spiffe_apps ... reject` にすれば、`pechka` の `md5` 接続（`disable` / `require`）は変わらず、`app_*` から `pechka` DB へも入れない | `ssl = on` 等の反映で PostgreSQL の再起動が必要（`patroni` のスイッチオーバーを使い 1 台ずつ行う）。以降のアプリ追加は `pg_ident.conf` reload とロール/DB 作成だけで無停止 |
+| `pg-cluster-{1,2,3}` | `pg_hba.conf` を `hostssl sameuser +spiffe_apps ... cert map=spiffe` + `host all +spiffe_apps ... reject` にすれば、`pechka` の `md5` 接続（`disable` / `require`）は変わらず、`app_*` から `pechka` DB へも入れない | PG 15.19 の `ssl`・`ssl_cert_file`・`ssl_key_file`・`ssl_ca_file` は `context = sighup` のため、PostgreSQL 自体は `reload` で反映され再起動不要である（ローカル実測で `pg_postmaster_start_time()` 不変のまま `sslmode=require` 到達を確認）。ただし、`nix/hosts/postgres-cluster/patroni.nix` の `settings`（`postgresql.pg_ident` 等）を変更すると、`patroni.service` の起動スクリプト（`unit-script-patroni-start`）のストアパスが変わって `patroni.service` が再起動し、Patroni 終了時に PostgreSQL も止まる。アプリ追加ごとの再起動を避けるには、DCS の動的設定か、`patroni.settings` 外の別ファイル（`ident_file` 等）＋ `reload` に分ける必要がある。`settings` に書くなら、初回もアプリ追加ごとも再起動（`pechka` 接続断）が起きる |
 | `swfs-cluster-{1,2,3}` | `s3.json` の `admin` / `anonymous` の挙動は変わらない | 初回の `-iam.config` 有効化および**アプリ追加ごと**に `swfs-s3` の再起動が必要（`sops.templates` の `restartUnits` で 1 台ずつ再起動させる） |
 
 ### 残っている未確認事項（本番導入前に確かめること）
 
+- 稼働中の Argo CD における `default` `AppProject` の実際の許可範囲（リポジトリに制限宣言は無いが、クラスタ側の実設定は未確認）。
 - 本番 `helm-charts-hardened` `spire` `0.31.0` の `spire-controller-manager` で `dnsNameTemplates` の配列順が `entry` の `dnsNames` 順と一致することの確認。
 - 既存クラスタの Patroni で `ssl = on`・`pg_ident.conf`・`pg_hba.conf` をスイッチオーバー併用で反映する手順の確認。
 - 本番の `swfs-cluster`（3 台構成）から `https://spire-oidc.wpcapp.net/keys` への到達性と、ローリング再起動時の実際の挙動確認。
