@@ -9,3 +9,4 @@ resources:
 - minio.yaml
 - lm-server.yaml
 - device-farm-relay.yaml
+- agent-runner.yaml

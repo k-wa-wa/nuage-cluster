@@ -1,0 +1,27 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: agent-runner
+spec:
+  ports:
+  - name: http
+    protocol: TCP
+    port: 8850
+    targetPort: 8850
+---
+apiVersion: discovery.k8s.io/v1
+kind: EndpointSlice
+metadata:
+  name: agent-runner-slice
+  labels:
+    kubernetes.io/service-name: agent-runner
+addressType: IPv4
+ports:
+- name: http
+  port: 8850
+  protocol: TCP
+endpoints:
+# 実体は atelier の SDN IP (nix/hosts/atelier/agent-runner.nix)
+- addresses:
+  - 10.20.1.52
+  conditions: {}

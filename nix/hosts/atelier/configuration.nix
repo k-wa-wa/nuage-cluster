@@ -15,6 +15,7 @@
 
 {
   imports = [
+    ./agent-runner.nix
     ./ai-metrics.nix
     ./dev-ports.nix
     ./device-farm.nix
