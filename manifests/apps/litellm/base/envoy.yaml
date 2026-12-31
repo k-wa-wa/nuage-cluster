@@ -44,6 +44,9 @@ static_resources:
                           route:
                             cluster: litellm_local
                             timeout: 600s
+                          # Claude Agent SDK は JWT-SVID を x-api-key にも入れて送る。Authorization と同じくバックエンドへ渡さない
+                          request_headers_to_remove:
+                            - x-api-key
                 http_filters:
                   - name: envoy.filters.http.jwt_authn
                     typed_config:
@@ -106,6 +109,25 @@ static_resources:
                                     value:
                                       string_match:
                                         exact: "spiffe://nuage/ns/pechka/sa/tech-feed-collect"
+                          # tabi はインターネットに公開しているアプリなので、Claude Agent SDK が使う API だけに絞る
+                          tabi_messages:
+                            permissions:
+                              - url_path:
+                                  path:
+                                    exact: /v1/messages
+                              - url_path:
+                                  path:
+                                    exact: /v1/messages/count_tokens
+                            principals:
+                              - sourced_metadata:
+                                  metadata_matcher:
+                                    filter: envoy.filters.http.jwt_authn
+                                    path:
+                                      - key: spiffe_jwt
+                                      - key: sub
+                                    value:
+                                      string_match:
+                                        exact: "spiffe://nuage/ns/tabi/sa/tabi"
                   - name: envoy.filters.http.router
                     typed_config:
                       "@type": type.googleapis.com/envoy.extensions.filters.http.router.v3.Router
