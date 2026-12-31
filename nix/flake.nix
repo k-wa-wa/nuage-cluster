@@ -401,6 +401,7 @@
         base-vm = mkBaseVm;
         spiffe-helper = nixpkgs.legacyPackages.${system}.callPackage ./pkgs/spiffe-helper { };
         ai-agent-metrics = nixpkgs.legacyPackages.${system}.callPackage ./pkgs/ai-agent-metrics { };
+        agent-runner = nixpkgs.legacyPackages.${system}.callPackage ./pkgs/agent-runner { };
       });
 
       checks.x86_64-linux =

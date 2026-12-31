@@ -215,6 +215,8 @@ claude   # /login
 agy
 codex login --device-auth  # 画面が無いので、デバイスコード認証でログインする
 # OpenCode は未ログインの公式無料枠で利用する。Orca では OpenCode V2 を選ぶ。
+# agy にログインし直したら、アプリから呼ばれる agy (nix/hosts/atelier/agent-runner.nix) にも読み直させる
+sudo systemctl restart agent-runner
 
 # 4. クラスタ調査用の kubeconfig を置く (手元の nuage-cluster で実行)
 bash scripts/setup-autopilot-kubeconfig.sh
