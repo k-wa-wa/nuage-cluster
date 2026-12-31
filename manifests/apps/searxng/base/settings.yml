@@ -17,19 +17,18 @@ search:
     - html
     - json
 
+# 有効・無効は disabled で書く。enable という項目は無く、書いても無視される。
+# 1 つの検索元に断られても結果が返るよう、複数を重ねる。
 engines:
   - name: google
-    engine: google
-    enable: false
+    disabled: true
   - name: duckduckgo
-    engine: duckduckgo
-    enable: true
+    disabled: false
   - name: brave
-    engine: brave
-    enable: true
+    disabled: false
+  - name: yahoo
+    disabled: false
+  - name: bing
+    disabled: false
   - name: wikipedia
-    engine: wikipedia
-    enable: true
-  - name: qwant
-    engine: qwant
-    enable: true
+    disabled: false
