@@ -1,15 +1,19 @@
 // 箱の中で動く、ページを読む道具 (MCP の stdio サーバー)。agy の非対話モードには URL を開く道具が無い。
 // 誰が書いたか分からないページの解析も、箱の中で済ませる。
 import { spawn } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { createInterface } from "node:readline";
+import { KnownUrls } from "./urls.ts";
 
 const CHARS = 12_000;
 const MAX_BYTES = 5_000_000;
 const W3M = process.env.W3M!;
+const known = new KnownUrls();
+for (const s of JSON.parse(readFileSync(process.env.SOURCES!, "utf8"))) known.add(s);
 
 const TOOL = {
   name: "read",
-  description: "Web ページの本文を読む。URL は 4 つまで一度に渡せる。長いページは from (文字の位置) を付けて続きを読む。",
+  description: "Web ページの本文を読む。開けるのは、投稿された URL と、検索結果に付く URL (一字も変えずに渡す) だけである。URL は 4 つまで一度に渡せる。長いページは from (文字の位置) を付けて続きを読む。",
   inputSchema: {
     type: "object",
     properties: { urls: { type: "array", items: { type: "string" }, minItems: 1, maxItems: 4 }, from: { type: "integer", minimum: 0 } },
@@ -33,8 +37,8 @@ async function read(raw: string, from: number): Promise<string> {
   try {
     const url = new URL(raw);
     if (url.protocol === "http:") url.protocol = "https:";
-    // 長い URL は、手元の内容を載せて外へ送る手段になる。
-    if (url.protocol !== "https:" || url.href.length > 600) throw new Error("開けるのは 600 文字までの https の URL だけである");
+    if (url.protocol !== "https:") throw new Error("開けるのは https の URL だけである");
+    if (!known.has(url.href)) throw new Error("開けるのは、投稿された URL と検索結果に付く URL だけである。ほかは検索で調べる");
     const res = await fetch(url, { signal: AbortSignal.timeout(20_000), headers: { "accept-language": "ja,en;q=0.5", "user-agent": "Mozilla/5.0 (compatible; agent-runner)" } });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const type = res.headers.get("content-type") ?? "";

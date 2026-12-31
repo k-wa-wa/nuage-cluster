@@ -1,7 +1,8 @@
 // AI (agy) を、使い捨ての箱の中で 1 件ずつ動かす。特定のアプリに依存せず、許した SPIFFE ID なら同じ形で呼べる。
 //
 //   POST /v1/runs   Authorization: Bearer <JWT-SVID>
-//   { "instructions"?: string, "prompt": string, "files"?: [{ "path": string, "content": base64 }] }
+//   { "instructions"?: string, "prompt": string, "sources"?: string[], "files"?: [{ "path": string, "content": base64 }] }
+//   sources は、AI が開いてよい URL を含む文章 (利用者の投稿など)。ここに無い URL は、検索で出たものしか開かない。
 //   → 1 行 1 件の JSON (sandbox.ts の Event)。最後は必ず done か error になる。
 import { mkdir, readFile, readdir, rm } from "node:fs/promises";
 import { createServer, type IncomingMessage } from "node:http";
@@ -32,10 +33,12 @@ export function parse(raw: string): Request | string {
   if (typeof b?.prompt !== "string" || !b.prompt.trim()) return "prompt が要る";
   if (b.instructions !== undefined && typeof b.instructions !== "string") return "instructions は文字列である";
   if (Buffer.byteLength(b.prompt + (b.instructions ?? "")) > MAX_PROMPT) return "prompt が長すぎる";
+  const sources = b.sources ?? [];
+  if (!Array.isArray(sources) || sources.some((s) => typeof s !== "string")) return "sources は文字列の配列である";
   const files = b.files ?? [];
   if (!Array.isArray(files) || files.length > 300) return "files は 300 件までの配列である";
   for (const f of files) if (typeof f?.path !== "string" || !safePath(f.path) || typeof f.content !== "string") return "files の path か content が正しくない";
-  return { instructions: b.instructions, prompt: b.prompt, files };
+  return { instructions: b.instructions, prompt: b.prompt, sources, files };
 }
 
 async function readBody(req: IncomingMessage): Promise<string | null> {

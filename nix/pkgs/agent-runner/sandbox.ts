@@ -8,7 +8,7 @@ import { resolveLinks } from "./links.ts";
 export type Tools = { bwrap: string; node: string; w3m: string; glibc: string; ca: string; scripts: string; storePaths: string[] };
 export type Settings = { agy: string; tokenFile: string; model: string; timeoutSec: number; workRoot: string; egressSocket: string };
 export type File = { path: string; content: string };
-export type Request = { instructions?: string; prompt: string; files: File[] };
+export type Request = { instructions?: string; prompt: string; sources: string[]; files: File[] };
 export type Event =
   | { type: "step"; kind: "search" | "open" | "read" | "write"; detail: string }
   | { type: "text"; step: number; delta: string }
@@ -43,6 +43,7 @@ export function bwrapArgs(t: Tools, s: Settings, run: string): string[] {
     ...ro(t.ca, "/etc/ssl/certs/ca-certificates.crt"),
     ...ro(s.agy, "/opt/agy"),
     ...ro(s.egressSocket, "/run/egress.sock"),
+    ...ro(join(run, "sources.json"), "/run/sources.json"),
     ...ro(join(run, "settings.json"), `${HOME}/.gemini/antigravity-cli/settings.json`),
     ...ro(join(run, "mcp.json"), `${HOME}/.gemini/config/mcp_config.json`),
     ...ro(s.tokenFile, `${HOME}/${TOKEN}`),
@@ -102,8 +103,9 @@ export async function run(t: Tools, s: Settings, req: Request, emit: (e: Event) 
       await writeFile(join(work, f.path), Buffer.from(f.content, "base64"));
     }
     await writeFile(join(dir, "settings.json"), JSON.stringify({ permissions }));
+    await writeFile(join(dir, "sources.json"), JSON.stringify(req.sources));
     await writeFile(join(dir, "mcp.json"), JSON.stringify({
-      mcpServers: { web: { command: t.node, args: [`${t.scripts}/web-mcp.ts`], env: { W3M: t.w3m, NODE_USE_ENV_PROXY: "1", HTTPS_PROXY: "http://127.0.0.1:3128", SSL_CERT_FILE: "/etc/ssl/certs/ca-certificates.crt", NODE_EXTRA_CA_CERTS: "/etc/ssl/certs/ca-certificates.crt" } } },
+      mcpServers: { web: { command: t.node, args: [`${t.scripts}/web-mcp.ts`], env: { W3M: t.w3m, SOURCES: "/run/sources.json", NODE_USE_ENV_PROXY: "1", HTTPS_PROXY: "http://127.0.0.1:3128", SSL_CERT_FILE: "/etc/ssl/certs/ca-certificates.crt", NODE_EXTRA_CA_CERTS: "/etc/ssl/certs/ca-certificates.crt" } } },
     }));
     const prompt = [req.instructions, req.prompt].filter(Boolean).join("\n\n----\n\n");
     const child = spawn(t.bwrap, [...bwrapArgs(t, s, dir), "-p", prompt, "--model", s.model, "--output-format", "stream-json", "--print-timeout", `${s.timeoutSec}s`],

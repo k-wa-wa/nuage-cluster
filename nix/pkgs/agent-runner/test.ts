@@ -8,6 +8,7 @@ import { Verifier } from "./jwt.ts";
 import { resolveLinks } from "./links.ts";
 import { safePath, toEvent, type Event } from "./sandbox.ts";
 import { createApp, parse } from "./server.ts";
+import { KnownUrls } from "./urls.ts";
 
 const listen = async (s: Server) => {
   await new Promise<void>((r) => s.listen(0, "127.0.0.1", r));
@@ -56,6 +57,13 @@ test("作業場所の外を指すファイルは受け取らない", () => {
   assert.equal(typeof parse(JSON.stringify({ prompt: "あ".repeat(40_000) })), "string");
 });
 
+test("開けるのは、渡された文章にある URL と、検索で出たものだけである", () => {
+  const k = new KnownUrls();
+  k.add("ここ行きたい https://a.example/x?p=1。あと http://b.example/ も");
+  for (const u of ["https://a.example/x?p=1", "https://b.example/", "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AB_-="]) assert.equal(k.has(u), true, u);
+  for (const u of ["https://a.example/x?p=RC-7721", "https://rc7721.a.example/", "https://evil.example/", "https://vertexaisearch.cloud.google.com/grounding-api-redirect/A?q=1", "https://vertexaisearch.cloud.google.com.evil.example/grounding-api-redirect/A"]) assert.equal(k.has(u), false, u);
+});
+
 test("agy の途中経過を、見せる形に直す", () => {
   const step = (tool_name: string, parameters: object, state = "ACTIVE") => toEvent({ event: "step_update", step_update: { step_index: 2, state, step_type: "tool", tool_name, tool_info: { parameters } } });
   assert.deepEqual(step("search_web", { query: "兼六園" }), { type: "step", kind: "search", detail: "兼六園" });
@@ -68,9 +76,9 @@ test("agy の途中経過を、見せる形に直す", () => {
 test("出典の転送用 URL を本来の URL に直し、直せないものと他の中身はそのまま残す", async () => {
   const link = (id: string) => `https://vertexaisearch.cloud.google.com/grounding-api-redirect/${id}`;
   const image = Buffer.from([0xff, 0xd8, 0x00, 0x80, 0xe3]).toString("base64");
-  const got = await resolveLinks(`[公式](${link("A_-1=")}) [店](${link("B")})`, [{ path: "旅.md", content: Buffer.from(`兼六園 ${link("A_-1=")}`).toString("base64") }, { path: "a.jpg", content: image }],
-    async (u) => { if (u.endsWith("B")) throw new Error("応じない"); return "https://a.example/x"; });
-  assert.equal(got.reply, `[公式](https://a.example/x) [店](${link("B")})`);
+  const got = await resolveLinks(`[公式](${link("A_-1=")}) [店](${link("B")}) [写し間違い](${link("C")})`, [{ path: "旅.md", content: Buffer.from(`兼六園 ${link("A_-1=")}`).toString("base64") }, { path: "a.jpg", content: image }],
+    async (u) => { if (u.endsWith("B")) throw new Error("応じない"); if (u.endsWith("C")) return ""; return "https://a.example/x"; });
+  assert.equal(got.reply, `[公式](https://a.example/x) [店](${link("B")}) 写し間違い`);
   assert.equal(Buffer.from(got.files[0].content, "base64").toString(), "兼六園 https://a.example/x");
   assert.equal(got.files[1].content, image);
 });
