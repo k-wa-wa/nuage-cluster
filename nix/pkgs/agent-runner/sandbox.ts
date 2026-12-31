@@ -19,6 +19,8 @@ const HOME = "/home/agent";
 const TOKEN = ".gemini/antigravity-cli/antigravity-oauth-token";
 const MAX_FILES = 300;
 const MAX_OUT = 20_000_000;
+// agy はまれに何も出さないまま止まる。動いているときの途切れは、測った範囲で最長 23 秒だった。
+const STALL_MS = 60_000;
 
 /** 作業場所の中だけを指す、素直な相対パスか。 */
 export const safePath = (p: string): boolean =>
@@ -109,6 +111,8 @@ export async function run(t: Tools, s: Settings, req: Request, emit: (e: Event) 
     const kill = () => child.kill("SIGKILL");
     // agy 自身の時間切れが効かないときの備え。
     const timer = setTimeout(kill, (s.timeoutSec + 15) * 1000);
+    let stalled = false;
+    const stall = setTimeout(() => { stalled = true; kill(); }, STALL_MS);
     signal.addEventListener("abort", kill);
     if (signal.aborted) kill();
     let stderr = "";
@@ -117,17 +121,19 @@ export async function run(t: Tools, s: Settings, req: Request, emit: (e: Event) 
     closed.catch(() => {});
     let result: { status?: string; response?: string; error?: string } | undefined;
     for await (const line of createInterface({ input: child.stdout })) {
+      stall.refresh();
       let e: any;
       try { e = JSON.parse(line); } catch { continue; }
       if (e.event === "result") result = e.result;
       const ev = toEvent(e);
       if (ev) emit(ev);
     }
-    await closed.finally(() => { clearTimeout(timer); signal.removeEventListener("abort", kill); });
+    await closed.finally(() => { clearTimeout(timer); clearTimeout(stall); signal.removeEventListener("abort", kill); });
     if (signal.aborted) return;
     if (result?.status !== "SUCCESS" || !result.response?.trim()) {
-      console.error(`[run] 失敗: ${result?.error ?? "結果が無い"} ${stderr}`);
-      return emit({ type: "error", error: result?.error ?? "agy が結果を返さずに終わった" });
+      const error = result?.error ?? (stalled ? `agy が ${STALL_MS / 1000} 秒間なにも出さずに止まった` : "agy が結果を返さずに終わった");
+      console.error(`[run] 失敗: ${error} ${stderr}`);
+      return emit({ type: "error", error });
     }
     emit({ type: "done", ...(await resolveLinks(result.response, await collect(work))) });
   } finally {
