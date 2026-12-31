@@ -45,3 +45,4 @@
 | [2026-08-23-ollama-claude](./2026-08-23-ollama-claude/README.md) | Ollama 向け Claude Code 起動スクリプト |
 | [2026-08-23-ollama-proxy](./2026-08-23-ollama-proxy/README.md) | Ollama 向け system ロール変換プロキシ |
 | [2026-10-26-strata](./2026-10-26-strata/README.md) | Strata による Qwen3.8-Flash-Next (125B MoE) 運用構想と検証知見 |
+| [2027-01-01-spire-datastore-auth](./2027-01-01-spire-datastore-auth/README.md) | SPIRE の ID による PostgreSQL 15 / SeaweedFS 4.36 接続検証 |
